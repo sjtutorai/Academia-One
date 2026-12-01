@@ -936,11 +936,9 @@ export function PrincipalSetupWizardView({
                     }
                     className="w-full px-2.5 py-2 text-xs bg-white border border-slate-300 rounded-lg"
                   >
-                    <option value="classroom">Classroom</option>
-                    <option value="exam_hall">Examination Hall</option>
-                    <option value="science_lab">Science Lab</option>
-                    <option value="computer_lab">Computer Lab</option>
-                    <option value="auditorium">Auditorium</option>
+                    <option value="classroom">Classroom (For Classes)</option>
+                    <option value="exam_hall">Exam Hall (For Halls)</option>
+                    <option value="auditorium">Auditorium / Hall (For Halls)</option>
                   </select>
                 </div>
                 <div className="col-span-2">

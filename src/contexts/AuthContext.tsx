@@ -821,7 +821,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       };
     }
 
-    const continueUrl = `${window.location.origin}/reset-password`;
+    const continueUrl = `${window.location.origin}/login?reset=success`;
     try {
       await sendPasswordResetEmail(auth, cleanEmail, {
         url: continueUrl,
@@ -833,7 +833,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (
         code === 'auth/unauthorized-continue-uri' ||
         code === 'auth/invalid-continue-uri' ||
-        code === 'auth/missing-continue-uri'
+        code === 'auth/missing-continue-uri' ||
+        code === 'auth/unauthorized-domain' ||
+        code === 'auth/internal-error'
       ) {
         try {
           await sendPasswordResetEmail(auth, cleanEmail);
@@ -845,6 +847,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           }
           if (fbCode === 'auth/too-many-requests') {
             return { ok: false, error: 'Too many reset attempts. Please wait a few minutes and try again.' };
+          }
+          if (fbCode === 'auth/operation-not-allowed') {
+            return {
+              ok: false,
+              error: 'Email/Password sign-in is disabled in Firebase Console. Enable Email/Password authentication first.',
+            };
           }
           return {
             ok: false,

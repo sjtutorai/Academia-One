@@ -243,7 +243,7 @@ export function PrincipalTimetableView({
       isBreak: Boolean(firstSlot?.isBreak),
       subjectId: defaultSub?.id || '',
       teacherId: defaultTeacherId,
-      roomId: activeCls?.roomId || rooms[0]?.id || '',
+      roomId: activeCls?.roomId || '',
     });
     setModalOpen(true);
   };
@@ -1027,18 +1027,20 @@ export function PrincipalTimetableView({
                 </select>
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">Room</label>
+                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">Classroom (Optional)</label>
                 <select
                   value={form.roomId}
                   onChange={(e) => setForm({ ...form, roomId: e.target.value })}
                   className="w-full px-3 py-2 text-sm border border-slate-300 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100"
                 >
-                  <option value="">No Room</option>
-                  {rooms.map((r) => (
-                    <option key={r.id} value={r.id}>
-                      {r.name}
-                    </option>
-                  ))}
+                  <option value="">Class Default / None</option>
+                  {rooms
+                    .filter((r) => r.roomType === 'classroom' || r.id === form.roomId)
+                    .map((r) => (
+                      <option key={r.id} value={r.id}>
+                        {r.name}
+                      </option>
+                    ))}
                 </select>
               </div>
             </div>
@@ -1494,6 +1496,21 @@ export function PrincipalExamsView({
   const { pushToast } = useToast();
   const [viewMode, setViewMode] = useState<'list' | 'calendar'>('list');
   const [modalOpen, setModalOpen] = useState(false);
+  const [editingExam, setEditingExam] = useState<Examination | null>(null);
+  const [savingExam, setSavingExam] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<Examination | null>(null);
+  const [deletingExam, setDeletingExam] = useState(false);
+
+  const hallRooms = useMemo(
+    () => rooms.filter((r) => r.roomType === 'exam_hall' || r.roomType === 'auditorium'),
+    [rooms],
+  );
+  const classroomRooms = useMemo(
+    () => rooms.filter((r) => r.roomType === 'classroom'),
+    [rooms],
+  );
+  const defaultExamRoomId = hallRooms[0]?.id || classroomRooms[0]?.id || '';
+
   const [form, setForm] = useState({
     name: 'Winter Final Assessment',
     category: 'midterm' as Examination['category'],
@@ -1504,8 +1521,42 @@ export function PrincipalExamsView({
     endTime: '11:00',
     maxMarks: '100',
     passingMarks: '40',
-    roomId: rooms[0]?.id || '',
+    roomId: defaultExamRoomId,
   });
+
+  const openScheduleModal = () => {
+    setEditingExam(null);
+    setForm({
+      name: '',
+      category: 'midterm',
+      classId: classes[0]?.id || '',
+      subjectName: subjects[0]?.name || '',
+      date: new Date().toISOString().slice(0, 10),
+      startTime: '09:00',
+      endTime: '11:00',
+      maxMarks: '100',
+      passingMarks: '40',
+      roomId: defaultExamRoomId,
+    });
+    setModalOpen(true);
+  };
+
+  const openEditExamModal = (ex: Examination) => {
+    setEditingExam(ex);
+    setForm({
+      name: ex.name,
+      category: ex.category,
+      classId: ex.classId,
+      subjectName: ex.subjectName,
+      date: ex.date,
+      startTime: ex.startTime,
+      endTime: ex.endTime,
+      maxMarks: String(ex.maxMarks),
+      passingMarks: String(ex.passingMarks),
+      roomId: ex.roomId || '',
+    });
+    setModalOpen(true);
+  };
 
   const conflicts = useMemo(() => {
     const room = rooms.find((r) => r.id === form.roomId);
@@ -1521,61 +1572,122 @@ export function PrincipalExamsView({
         roomCapacity: room?.capacity,
         classStudentCount: classCount,
       },
-      examinations,
+      examinations.filter((ex) => ex.id !== editingExam?.id),
     );
-  }, [form, rooms, students, examinations, schoolId]);
+  }, [form, rooms, students, examinations, schoolId, editingExam]);
 
-  const handleCreateExam = async (e: React.FormEvent) => {
+  const handleSaveExam = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!canWrite) return;
+    if (!canWrite || savingExam) return;
     const maxM = Number(form.maxMarks) || 100;
     const passM = Number(form.passingMarks) || 40;
     if (passM > maxM) {
       pushToast('error', 'Passing marks cannot exceed maximum marks.');
       return;
     }
+    if (!form.classId) {
+      pushToast('error', 'Please select a class for this examination.');
+      return;
+    }
     const cls = classes.find((c) => c.id === form.classId);
     const rm = rooms.find((r) => r.id === form.roomId);
-    const id = generateId('ex');
+    const id = editingExam ? editingExam.id : generateId('ex');
+    setSavingExam(true);
     try {
-      await setDoc(doc(db, 'examinations', id), {
-        id,
-        schoolId,
-        name: form.name.trim().slice(0, 140),
-        category: form.category,
-        academicYear,
-        classId: form.classId,
-        className: cls?.name || '',
-        subjectId: '',
-        subjectName: form.subjectName.trim().slice(0, 100),
-        date: form.date,
-        startTime: form.startTime,
-        endTime: form.endTime,
-        maxMarks: maxM,
-        passingMarks: passM,
-        roomId: rm?.id || '',
-        roomName: rm?.name || '',
-        schedulePublished: true,
-        resultsPublished: false,
-        status: 'scheduled',
-        createdBy: actor.uid,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
+      if (editingExam) {
+        await updateDoc(doc(db, 'examinations', id), {
+          name: form.name.trim().slice(0, 140),
+          category: form.category,
+          classId: form.classId,
+          className: cls?.name || '',
+          subjectName: form.subjectName.trim().slice(0, 100),
+          date: form.date,
+          startTime: form.startTime,
+          endTime: form.endTime,
+          maxMarks: maxM,
+          passingMarks: passM,
+          roomId: rm?.id || '',
+          roomName: rm?.name || '',
+          updatedAt: serverTimestamp(),
+        });
+        await recordAuditLog({
+          schoolId,
+          actorUid: actor.uid,
+          actorName: actor.displayName,
+          actorRole: actor.role,
+          action: 'UPDATE_EXAMINATION',
+          targetType: 'examination',
+          targetId: id,
+          targetLabel: `${form.name.trim()} · ${form.subjectName.trim()}`,
+        });
+        pushToast('success', 'Examination updated.');
+      } else {
+        await setDoc(doc(db, 'examinations', id), {
+          id,
+          schoolId,
+          name: form.name.trim().slice(0, 140),
+          category: form.category,
+          academicYear,
+          classId: form.classId,
+          className: cls?.name || '',
+          subjectId: '',
+          subjectName: form.subjectName.trim().slice(0, 100),
+          date: form.date,
+          startTime: form.startTime,
+          endTime: form.endTime,
+          maxMarks: maxM,
+          passingMarks: passM,
+          roomId: rm?.id || '',
+          roomName: rm?.name || '',
+          schedulePublished: true,
+          resultsPublished: false,
+          status: 'scheduled',
+          createdBy: actor.uid,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        await recordAuditLog({
+          schoolId,
+          actorUid: actor.uid,
+          actorName: actor.displayName,
+          actorRole: actor.role,
+          action: 'SCHEDULE_EXAMINATION',
+          targetType: 'examination',
+          targetId: id,
+          targetLabel: `${form.name.trim()} · ${form.subjectName.trim()}`,
+        });
+        pushToast('success', 'Examination scheduled.');
+      }
+      setModalOpen(false);
+      setEditingExam(null);
+    } catch (err) {
+      handleFirestoreError(err, editingExam ? OperationType.UPDATE : OperationType.CREATE, `examinations/${id}`);
+    } finally {
+      setSavingExam(false);
+    }
+  };
+
+  const handleConfirmDeleteExam = async () => {
+    if (!canWrite || !deleteTarget || deletingExam) return;
+    setDeletingExam(true);
+    try {
+      await deleteDoc(doc(db, 'examinations', deleteTarget.id));
       await recordAuditLog({
         schoolId,
         actorUid: actor.uid,
         actorName: actor.displayName,
         actorRole: actor.role,
-        action: 'SCHEDULE_EXAMINATION',
+        action: 'DELETE_EXAMINATION',
         targetType: 'examination',
-        targetId: id,
-        targetLabel: `${form.name} · ${form.subjectName}`,
+        targetId: deleteTarget.id,
+        targetLabel: `${deleteTarget.name} · ${deleteTarget.subjectName}`,
       });
-      pushToast('success', 'Examination scheduled.');
-      setModalOpen(false);
+      pushToast('success', `Examination "${deleteTarget.name}" deleted.`);
+      setDeleteTarget(null);
     } catch (err) {
-      handleFirestoreError(err, OperationType.CREATE, `examinations/${id}`);
+      handleFirestoreError(err, OperationType.DELETE, `examinations/${deleteTarget.id}`);
+    } finally {
+      setDeletingExam(false);
     }
   };
 
@@ -1599,12 +1711,12 @@ export function PrincipalExamsView({
 
   return (
     <div className="space-y-4">
-      <div className="bg-white border border-slate-200 rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
-        <div className="inline-flex p-1 bg-slate-100 rounded-lg text-xs">
-          <button type="button" onClick={() => setViewMode('list')} className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md font-medium cursor-pointer ${viewMode === 'list' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600'}`}>
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
+        <div className="inline-flex p-1 bg-slate-100 dark:bg-slate-800 rounded-lg text-xs">
+          <button type="button" onClick={() => setViewMode('list')} className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md font-medium cursor-pointer ${viewMode === 'list' ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-sm' : 'text-slate-600 dark:text-slate-400'}`}>
             <List className="w-3.5 h-3.5" /> List View
           </button>
-          <button type="button" onClick={() => setViewMode('calendar')} className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md font-medium cursor-pointer ${viewMode === 'calendar' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600'}`}>
+          <button type="button" onClick={() => setViewMode('calendar')} className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md font-medium cursor-pointer ${viewMode === 'calendar' ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-sm' : 'text-slate-600 dark:text-slate-400'}`}>
             <Calendar className="w-3.5 h-3.5" /> Date Grouped
           </button>
         </div>
@@ -1616,45 +1728,45 @@ export function PrincipalExamsView({
             onClick={() =>
               exportToCsv(
                 `exam_timetable_${schoolId}.csv`,
-                ['Exam', 'Category', 'Class', 'Subject', 'Date', 'Start', 'End', 'Room', 'Max Marks', 'Passing Marks', 'Schedule Published', 'Results Published'],
+                ['Exam', 'Category', 'Class', 'Subject', 'Date', 'Start', 'End', 'Hall / Room', 'Max Marks', 'Passing Marks', 'Schedule Published', 'Results Published'],
                 examinations.map((e) => [e.name, e.category, e.className || '', e.subjectName, e.date, e.startTime, e.endTime, e.roomName || '', e.maxMarks, e.passingMarks, e.schedulePublished, e.resultsPublished]),
               )
             }
           >
             <Download className="w-3.5 h-3.5" /> Export Timetable
           </Button>
-          <Button variant="primary" size="sm" onClick={() => setModalOpen(true)} disabled={!canWrite}>
+          <Button variant="primary" size="sm" onClick={openScheduleModal} disabled={!canWrite}>
             <Plus className="w-4 h-4" /> Schedule Exam
           </Button>
         </div>
       </div>
 
       {examinations.length === 0 ? (
-        <EmptyState title="No examinations scheduled" description="Create unit tests, midterms, or finals with automatic room conflict warnings." actionLabel="Schedule Exam" onAction={() => setModalOpen(true)} />
+        <EmptyState title="No examinations scheduled" description="Create unit tests, midterms, or finals with automatic hall conflict warnings." actionLabel="Schedule Exam" onAction={openScheduleModal} />
       ) : viewMode === 'list' ? (
-        <div className="bg-white border border-slate-200 rounded-xl overflow-x-auto">
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-x-auto">
           <table className="w-full text-left border-collapse text-sm">
             <thead>
-              <tr className="border-b border-slate-200 bg-slate-50 text-xs text-slate-500">
-                <th className="py-3 px-4 font-semibold">Exam & Subject</th>
+              <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/70 text-xs text-slate-500 dark:text-slate-400">
+                <th className="py-3 px-4 font-semibold">Exam &amp; Subject</th>
                 <th className="py-3 px-4 font-semibold">Class</th>
-                <th className="py-3 px-4 font-semibold">Date & Time</th>
-                <th className="py-3 px-4 font-semibold">Room</th>
+                <th className="py-3 px-4 font-semibold">Date &amp; Time</th>
+                <th className="py-3 px-4 font-semibold">Hall / Room</th>
                 <th className="py-3 px-4 font-semibold text-right">Marks</th>
-                <th className="py-3 px-4 font-semibold">Publication</th>
+                <th className="py-3 px-4 font-semibold">Publication &amp; Actions</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100">
+            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
               {examinations.map((ex) => (
-                <tr key={ex.id} className="hover:bg-slate-50/70">
+                <tr key={ex.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
                   <td className="py-3 px-4">
-                    <p className="font-semibold text-slate-900">{ex.name}</p>
-                    <p className="text-xs text-slate-500">{ex.subjectName} · {ex.category.replace(/_/g, ' ')}</p>
+                    <p className="font-semibold text-slate-900 dark:text-white">{ex.name}</p>
+                    <p className="text-xs text-slate-500 dark:text-slate-400">{ex.subjectName} · {ex.category.replace(/_/g, ' ')}</p>
                   </td>
-                  <td className="py-3 px-4 text-xs text-slate-700">{ex.className}</td>
-                  <td className="py-3 px-4 text-xs font-mono tabular-nums text-slate-700">{ex.date} · {ex.startTime}–{ex.endTime}</td>
-                  <td className="py-3 px-4 text-xs text-slate-600">{ex.roomName || 'TBA'}</td>
-                  <td className="py-3 px-4 text-right font-mono text-xs tabular-nums">{ex.passingMarks}/{ex.maxMarks}</td>
+                  <td className="py-3 px-4 text-xs text-slate-700 dark:text-slate-300">{ex.className}</td>
+                  <td className="py-3 px-4 text-xs font-mono tabular-nums text-slate-700 dark:text-slate-300">{ex.date} · {ex.startTime}–{ex.endTime}</td>
+                  <td className="py-3 px-4 text-xs text-slate-600 dark:text-slate-400">{ex.roomName || 'TBA'}</td>
+                  <td className="py-3 px-4 text-right font-mono text-xs tabular-nums text-slate-800 dark:text-slate-200">{ex.passingMarks}/{ex.maxMarks}</td>
                   <td className="py-3 px-4">
                     <div className="flex flex-wrap items-center gap-2">
                       <Button variant="secondary" size="sm" disabled={!canWrite} onClick={() => togglePublish(ex, 'schedulePublished')}>
@@ -1663,6 +1775,22 @@ export function PrincipalExamsView({
                       <Button variant={ex.resultsPublished ? 'primary' : 'secondary'} size="sm" disabled={!canWrite} onClick={() => togglePublish(ex, 'resultsPublished')}>
                         {ex.resultsPublished ? 'Results Live' : 'Publish Results'}
                       </Button>
+                      {canWrite && (
+                        <>
+                          <Button variant="ghost" size="sm" onClick={() => openEditExamModal(ex)} title="Edit Examination">
+                            <Pencil className="w-3.5 h-3.5" />
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            className="text-red-600 hover:text-red-700 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950/40"
+                            onClick={() => setDeleteTarget(ex)}
+                            title="Delete Examination"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </Button>
+                        </>
+                      )}
                     </div>
                   </td>
                 </tr>
@@ -1673,12 +1801,34 @@ export function PrincipalExamsView({
       ) : (
         <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-4">
           {Array.from(new Set(examinations.map((e) => e.date))).sort().map((date) => (
-            <div key={date} className="bg-white border border-slate-200 rounded-xl p-5 space-y-3">
-              <p className="text-sm font-bold font-mono text-teal-700 tabular-nums">{date}</p>
+            <div key={date} className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-3">
+              <p className="text-sm font-bold font-mono text-teal-700 dark:text-teal-400 tabular-nums">{date}</p>
               {examinations.filter((e) => e.date === date).map((ex) => (
-                <div key={ex.id} className="pt-2.5 border-t border-slate-100 text-xs">
-                  <p className="font-semibold text-slate-900">{ex.subjectName} · {ex.className}</p>
-                  <p className="text-slate-500 tabular-nums">{ex.startTime}–{ex.endTime} · {ex.roomName || 'TBA'}</p>
+                <div key={ex.id} className="pt-2.5 border-t border-slate-100 dark:border-slate-800 text-xs flex items-start justify-between gap-2">
+                  <div>
+                    <p className="font-semibold text-slate-900 dark:text-white">{ex.subjectName} · {ex.className}</p>
+                    <p className="text-slate-500 dark:text-slate-400 tabular-nums">{ex.name} · {ex.startTime}–{ex.endTime} · {ex.roomName || 'TBA'}</p>
+                  </div>
+                  {canWrite && (
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => openEditExamModal(ex)}
+                        title="Edit Examination"
+                        className="p-1 text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 rounded cursor-pointer"
+                      >
+                        <Pencil className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setDeleteTarget(ex)}
+                        title="Delete Examination"
+                        className="p-1 text-slate-400 hover:text-red-600 dark:hover:text-red-400 rounded cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  )}
                 </div>
               ))}
             </div>
@@ -1686,16 +1836,24 @@ export function PrincipalExamsView({
         </div>
       )}
 
-      <Modal open={modalOpen} onClose={() => setModalOpen(false)} title="Schedule Examination" maxWidth="max-w-xl">
-        <form onSubmit={handleCreateExam} className="space-y-4">
+      <Modal
+        open={modalOpen}
+        onClose={() => {
+          setModalOpen(false);
+          setEditingExam(null);
+        }}
+        title={editingExam ? `Edit Examination — ${editingExam.name}` : 'Schedule Examination'}
+        maxWidth="max-w-xl"
+      >
+        <form onSubmit={handleSaveExam} className="space-y-4">
           <div className="grid sm:grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">Exam Name *</label>
-              <input type="text" required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg" />
+              <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">Exam Name *</label>
+              <input type="text" required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="Midterm Assessment" className="w-full px-3 py-2 text-sm border border-slate-300 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100" />
             </div>
             <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">Category</label>
-              <select value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value as Examination['category'] })} className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white">
+              <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">Category</label>
+              <select value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value as Examination['category'] })} className="w-full px-3 py-2 text-sm border border-slate-300 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100">
                 <option value="unit_test">Unit Test</option>
                 <option value="midterm">Midterm</option>
                 <option value="final">Final</option>
@@ -1705,56 +1863,108 @@ export function PrincipalExamsView({
           </div>
           <div className="grid sm:grid-cols-3 gap-3">
             <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">Class</label>
-              <select value={form.classId} onChange={(e) => setForm({ ...form, classId: e.target.value })} className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white">
+              <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">Class</label>
+              <select value={form.classId} onChange={(e) => setForm({ ...form, classId: e.target.value })} className="w-full px-3 py-2 text-sm border border-slate-300 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100">
                 {classes.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
               </select>
             </div>
             <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">Subject *</label>
-              <input type="text" required value={form.subjectName} onChange={(e) => setForm({ ...form, subjectName: e.target.value })} className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg" />
+              <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">Subject *</label>
+              <input type="text" required value={form.subjectName} onChange={(e) => setForm({ ...form, subjectName: e.target.value })} className="w-full px-3 py-2 text-sm border border-slate-300 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100" />
             </div>
             <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">Room</label>
-              <select value={form.roomId} onChange={(e) => setForm({ ...form, roomId: e.target.value })} className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white">
-                {rooms.map((r) => <option key={r.id} value={r.id}>{r.name} ({r.capacity})</option>)}
+              <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">Exam Hall / Classroom</label>
+              <select value={form.roomId} onChange={(e) => setForm({ ...form, roomId: e.target.value })} className="w-full px-3 py-2 text-sm border border-slate-300 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100">
+                <option value="">TBA / Unassigned</option>
+                {hallRooms.length > 0 && (
+                  <optgroup label="Exam Halls & Auditoriums">
+                    {hallRooms.map((r) => (
+                      <option key={r.id} value={r.id}>{r.name} ({r.capacity} seats)</option>
+                    ))}
+                  </optgroup>
+                )}
+                {classroomRooms.length > 0 && (
+                  <optgroup label="Classrooms">
+                    {classroomRooms.map((r) => (
+                      <option key={r.id} value={r.id}>{r.name} ({r.capacity} seats)</option>
+                    ))}
+                  </optgroup>
+                )}
               </select>
             </div>
           </div>
           <div className="grid sm:grid-cols-3 gap-3">
             <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">Date *</label>
-              <input type="date" required value={form.date} onChange={(e) => setForm({ ...form, date: e.target.value })} className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg tabular-nums" />
+              <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">Date *</label>
+              <input type="date" required value={form.date} onChange={(e) => setForm({ ...form, date: e.target.value })} className="w-full px-3 py-2 text-sm border border-slate-300 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 tabular-nums" />
             </div>
             <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">Start Time</label>
-              <input type="time" required value={form.startTime} onChange={(e) => setForm({ ...form, startTime: e.target.value })} className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg tabular-nums" />
+              <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">Start Time</label>
+              <input type="time" required value={form.startTime} onChange={(e) => setForm({ ...form, startTime: e.target.value })} className="w-full px-3 py-2 text-sm border border-slate-300 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 tabular-nums" />
             </div>
             <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">End Time</label>
-              <input type="time" required value={form.endTime} onChange={(e) => setForm({ ...form, endTime: e.target.value })} className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg tabular-nums" />
+              <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">End Time</label>
+              <input type="time" required value={form.endTime} onChange={(e) => setForm({ ...form, endTime: e.target.value })} className="w-full px-3 py-2 text-sm border border-slate-300 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 tabular-nums" />
             </div>
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">Max Marks</label>
-              <input type="number" min={1} max={1000} value={form.maxMarks} onChange={(e) => setForm({ ...form, maxMarks: e.target.value })} className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg tabular-nums" />
+              <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">Max Marks</label>
+              <input type="number" min={1} max={1000} value={form.maxMarks} onChange={(e) => setForm({ ...form, maxMarks: e.target.value })} className="w-full px-3 py-2 text-sm border border-slate-300 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 tabular-nums" />
             </div>
             <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">Passing Marks</label>
-              <input type="number" min={0} max={1000} value={form.passingMarks} onChange={(e) => setForm({ ...form, passingMarks: e.target.value })} className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg tabular-nums" />
+              <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">Passing Marks</label>
+              <input type="number" min={0} max={1000} value={form.passingMarks} onChange={(e) => setForm({ ...form, passingMarks: e.target.value })} className="w-full px-3 py-2 text-sm border border-slate-300 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 tabular-nums" />
             </div>
           </div>
           {conflicts.length > 0 && (
-            <div className="p-3 bg-amber-50 border border-amber-200 rounded-lg text-xs text-amber-900 space-y-1">
+            <div className="p-3 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-900/60 rounded-lg text-xs text-amber-900 dark:text-amber-200 space-y-1">
               {conflicts.map((c) => <p key={c}>{c}</p>)}
             </div>
           )}
           <div className="flex justify-end gap-3">
-            <Button type="button" variant="secondary" onClick={() => setModalOpen(false)}>Cancel</Button>
-            <Button type="submit" variant="primary">Save Examination</Button>
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() => {
+                setModalOpen(false);
+                setEditingExam(null);
+              }}
+            >
+              Cancel
+            </Button>
+            <Button type="submit" variant="primary" loading={savingExam}>
+              {editingExam ? 'Save Changes' : 'Save Examination'}
+            </Button>
           </div>
         </form>
+      </Modal>
+
+      <Modal
+        open={Boolean(deleteTarget)}
+        onClose={() => setDeleteTarget(null)}
+        title="Delete Scheduled Examination"
+        maxWidth="max-w-md"
+      >
+        {deleteTarget && (
+          <div className="space-y-4">
+            <p className="text-sm text-slate-600 dark:text-slate-300">
+              Are you sure you want to permanently delete{' '}
+              <strong className="text-slate-900 dark:text-white">
+                {deleteTarget.name} ({deleteTarget.subjectName})
+              </strong>{' '}
+              for {deleteTarget.className} on {deleteTarget.date}? This cannot be undone.
+            </p>
+            <div className="flex justify-end gap-3">
+              <Button type="button" variant="secondary" onClick={() => setDeleteTarget(null)}>
+                Cancel
+              </Button>
+              <Button type="button" variant="danger" loading={deletingExam} onClick={handleConfirmDeleteExam}>
+                Delete Examination
+              </Button>
+            </div>
+          </div>
+        )}
       </Modal>
     </div>
   );
@@ -1979,20 +2189,39 @@ export function PrincipalAnnouncementsView({
         <Button type="submit" variant="navy" className="w-full" disabled={!canWrite}>Publish Announcement</Button>
       </form>
 
-      <div className="lg:col-span-7 bg-white border border-slate-200 rounded-xl divide-y divide-slate-100">
+      <div className="lg:col-span-7 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl divide-y divide-slate-100 dark:divide-slate-800">
         {announcements.length === 0 ? (
           <EmptyState title="No announcements yet" description="Notices you publish will be delivered strictly to your school's users." />
         ) : (
           announcements.map((a) => (
             <div key={a.id} className="p-5">
-              <div className="flex items-center justify-between text-xs text-slate-500">
-                <span className={`font-semibold ${a.audience === 'principal_flag' ? 'text-amber-700' : 'text-teal-700'}`}>
+              <div className="flex items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
+                <span className={`font-semibold ${a.audience === 'principal_flag' ? 'text-amber-700 dark:text-amber-400' : 'text-teal-700 dark:text-teal-400'}`}>
                   {a.audience.replace(/_/g, ' ')}
                 </span>
-                <span>{a.authorName} ({a.authorRole})</span>
+                <div className="flex items-center gap-2">
+                  <span>{a.authorName} ({a.authorRole})</span>
+                  {canWrite && (
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        try {
+                          await deleteDoc(doc(db, 'announcements', a.id));
+                          pushToast('success', 'Announcement deleted.');
+                        } catch (err) {
+                          handleFirestoreError(err, OperationType.DELETE, `announcements/${a.id}`);
+                        }
+                      }}
+                      title="Delete Announcement"
+                      className="p-1 text-slate-400 hover:text-red-600 dark:hover:text-red-400 rounded cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
               </div>
-              <h3 className="text-sm font-bold text-slate-900 mt-1">{a.title}</h3>
-              <p className="text-sm text-slate-600 mt-1 leading-relaxed">{a.body}</p>
+              <h3 className="text-sm font-bold text-slate-900 dark:text-white mt-1">{a.title}</h3>
+              <p className="text-sm text-slate-600 dark:text-slate-300 mt-1 leading-relaxed">{a.body}</p>
             </div>
           ))
         )}

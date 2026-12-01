@@ -14,12 +14,12 @@
     <meta name="robots" content="index, follow" />
     <link rel="canonical" href="https://sjacademiaone.vercel.app/" />
     <link rel="manifest" href="/manifest.webmanifest" />
-    <link rel="icon" href="/favicon.ico" sizes="any" />
-    <link rel="shortcut icon" href="/favicon.ico" />
     <link rel="icon" type="image/png" sizes="48x48" href="/favicon-48x48.png" />
     <link rel="icon" type="image/png" sizes="96x96" href="/favicon-96x96.png" />
     <link rel="icon" type="image/png" sizes="144x144" href="/favicon-144x144.png" />
     <link rel="icon" type="image/png" sizes="192x192" href="/pwa-192x192.png" />
+    <link rel="icon" type="image/x-icon" href="/favicon.ico" />
+    <link rel="shortcut icon" type="image/x-icon" href="/favicon.ico" />
     <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
     <meta name="description" content="SJ Academia One is a free multi-tenant school management platform connecting administrators, coordinators, teachers, and students through unified role-based portals." />
     <meta property="og:site_name" content="SJ Academia One" />
@@ -38,18 +38,16 @@
     <script type="application/ld+json">
       {
         "@context": "https://schema.org",
+        "@type": "WebSite",
+        "name": "SJ Academia One",
+        "alternateName": ["SJ Academia", "SJ Academia One Portal"],
+        "url": "https://sjacademiaone.vercel.app/"
+      }
+    </script>
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
         "@graph": [
-          {
-            "@type": "WebSite",
-            "@id": "https://sjacademiaone.vercel.app/#website",
-            "url": "https://sjacademiaone.vercel.app/",
-            "name": "SJ Academia One",
-            "alternateName": ["SJ Academia", "SJ Academia One Portal"],
-            "description": "Free multi-tenant school management platform connecting principals, coordinators, teachers, and students.",
-            "publisher": {
-              "@id": "https://sjacademiaone.vercel.app/#organization"
-            }
-          },
           {
             "@type": "Organization",
             "@id": "https://sjacademiaone.vercel.app/#organization",
@@ -58,6 +56,7 @@
             "logo": {
               "@type": "ImageObject",
               "url": "https://sjacademiaone.vercel.app/pwa-512x512.png",
+              "contentUrl": "https://sjacademiaone.vercel.app/pwa-512x512.png",
               "width": 512,
               "height": 512
             }
@@ -97,7 +96,15 @@
     </script>
   </head>
   <body class="bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 antialiased selection:bg-teal-100 selection:text-teal-900 dark:selection:bg-blue-900/60 dark:selection:text-blue-100">
-    <div id="root"></div>
+    <div id="root">
+      <header style="padding:24px;max-width:960px;margin:0 auto;font-family:system-ui,-apple-system,sans-serif">
+        <div style="display:flex;align-items:center;gap:12px">
+          <img src="/pwa-192x192.png" alt="SJ Academia One" width="48" height="48" />
+          <h1 style="font-size:24px;font-weight:700;margin:0">SJ Academia One</h1>
+        </div>
+        <p style="margin-top:12px;color:#475569">SJ Academia One is a free multi-tenant school management platform connecting administrators, coordinators, teachers, and students through unified role-based portals.</p>
+      </header>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

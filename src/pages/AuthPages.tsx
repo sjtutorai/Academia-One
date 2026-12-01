@@ -50,6 +50,8 @@ export function SignInPage() {
     return ROLE_HOME_ROUTES[role];
   };
 
+  const [searchParams] = useSearchParams();
+  const passwordJustReset = searchParams.get('reset') === 'success';
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -160,6 +162,13 @@ export function SignInPage() {
             </p>
           </div>
 
+          {passwordJustReset && (
+            <div className="mb-4 p-3.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-xs text-emerald-900 dark:text-emerald-200 flex items-start gap-2.5">
+              <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
+              <span>Your password has been reset successfully. Sign in below with your new password.</span>
+            </div>
+          )}
+
           <form onSubmit={handleSubmit} className="space-y-4" noValidate>
             <div>
               <label htmlFor="login-id" className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
@@ -185,6 +194,7 @@ export function SignInPage() {
                 </label>
                 <Link
                   to="/forgot-password"
+                  state={{ email: identifier.includes('@') ? identifier.trim() : '' }}
                   className="text-xs font-medium text-teal-700 dark:text-blue-400 hover:text-teal-800 dark:hover:text-blue-300 transition-colors"
                 >
                   Forgot Password?
@@ -863,14 +873,22 @@ export function FirebaseAuthActionPage() {
 // Forgot Password Page (Real Email Delivery + Error Feedback + Resend Cooldown)
 // ============================================================================
 export function ForgotPasswordPage() {
-  const { requestPasswordRecovery } = useAuth();
+  const { requestPasswordRecovery, signInGoogle } = useAuth();
+  const { isDark } = useTheme();
+  const location = useLocation();
+  const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const prefersReducedMotion = useReducedMotion();
   const { pushToast } = useToast();
 
-  const [email, setEmail] = useState('');
+  const prefilledEmail =
+    ((location.state as { email?: string } | null)?.email || searchParams.get('email') || '').trim();
+
+  const [email, setEmail] = useState(prefilledEmail);
   const [sentTo, setSentTo] = useState('');
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [googleSubmitting, setGoogleSubmitting] = useState(false);
   const [cooldown, setCooldown] = useState(0);
 
   useEffect(() => {
@@ -905,44 +923,72 @@ export function ForgotPasswordPage() {
     await sendReset(email);
   };
 
+  const handleGoogleRecoverySignIn = async () => {
+    setError('');
+    setGoogleSubmitting(true);
+    try {
+      const res = await signInGoogle();
+      if (!res.ok) {
+        setError(res.error || 'Google sign-in could not complete.');
+        return;
+      }
+      if (res.profile) {
+        if (res.profile.status !== 'active') {
+          navigate('/access-denied', {
+            state: { reason: `Your account is currently ${res.profile.status}.` },
+          });
+          return;
+        }
+        if (res.profile.role !== 'main_head' && (!res.profile.schoolId || res.profile.schoolId === 'unassigned')) {
+          navigate('/join-school');
+          return;
+        }
+        pushToast('success', `Signed in as ${res.profile.displayName}`);
+        navigate(ROLE_HOME_ROUTES[res.profile.role], { replace: true });
+      }
+    } finally {
+      setGoogleSubmitting(false);
+    }
+  };
+
   return (
-    <div className="min-h-[100dvh] bg-gradient-to-br from-[#F8FAFC] via-[#EFF4FB] to-[#E8EEF8] flex flex-col justify-center py-8 sm:py-12 px-4 safe-top safe-bottom">
+    <div className="min-h-[100dvh] bg-gradient-to-br from-[#F8FAFC] via-[#EFF4FB] to-[#E8EEF8] dark:from-slate-950 dark:via-slate-900 dark:to-slate-950 flex flex-col justify-center py-8 sm:py-12 px-4 safe-top safe-bottom">
       <motion.div
         initial={prefersReducedMotion ? false : { opacity: 0, scale: 0.98, y: 8 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
         transition={{ duration: 0.26, ease: MOTION_EASE.out }}
-        className="max-w-md w-full mx-auto bg-white border border-slate-200 rounded-xl overflow-hidden shadow-sm"
+        className="max-w-md w-full mx-auto bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden shadow-sm"
       >
         <div className="p-6 sm:p-8">
           <div className="flex items-center justify-between gap-3 mb-5">
-            <BrandLogo size="sm" />
-            <Link to="/login" className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 hover:text-slate-900 transition-colors">
+            <BrandLogo size="sm" tone={isDark ? 'dark' : 'light'} />
+            <Link to="/login" className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition-colors">
               <ArrowLeft className="w-3.5 h-3.5" />
               Back to Sign In
             </Link>
           </div>
-          <h1 className="text-xl font-bold font-display text-[#0F295C]">Reset your password</h1>
-          <p className="text-sm text-slate-500 mt-1">
+          <h1 className="text-xl font-bold font-display text-[#0F295C] dark:text-white">Reset your password</h1>
+          <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
             Enter your registered email address and we will send you a secure password reset link.
           </p>
 
           {sentTo ? (
             <div className="mt-6 space-y-4">
-              <div className="p-4 rounded-lg bg-emerald-50 border border-emerald-200 text-sm text-emerald-950 flex items-start gap-3">
-                <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
+              <div className="p-4 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-sm text-emerald-950 dark:text-emerald-100 flex items-start gap-3">
+                <CheckCircle2 className="w-5 h-5 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
                 <div>
-                  <p className="font-semibold">Reset link sent</p>
-                  <p className="text-xs text-emerald-800 mt-1 leading-relaxed">
+                  <p className="font-semibold">Reset link requested</p>
+                  <p className="text-xs text-emerald-800 dark:text-emerald-200 mt-1 leading-relaxed">
                     If an Email &amp; Password account exists for <span className="font-semibold">{sentTo}</span>, a password reset link has been sent. Check your inbox and Spam/Junk folder.
                   </p>
-                  <p className="text-xs text-emerald-800 mt-2 leading-relaxed">
-                    Note: If you originally signed up with <span className="font-semibold">Continue with Google</span>, return to Sign In and use Google Sign-In instead.
+                  <p className="text-xs text-emerald-800 dark:text-emerald-200 mt-2 leading-relaxed">
+                    Did you originally register with <span className="font-semibold">Google Sign-In</span>? Google-only accounts do not use a separate password—sign in with Google below.
                   </p>
                 </div>
               </div>
 
               {error && (
-                <div role="alert" className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-800">
+                <div role="alert" className="p-3 rounded-lg bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900/60 text-xs text-red-800 dark:text-red-300">
                   {error}
                 </div>
               )}
@@ -970,11 +1016,22 @@ export function ForgotPasswordPage() {
                   Use Another Email
                 </Button>
               </div>
+
+              <Button
+                type="button"
+                variant="secondary"
+                className="w-full"
+                loading={googleSubmitting}
+                onClick={handleGoogleRecoverySignIn}
+              >
+                {!googleSubmitting && <GoogleLogo className="w-4 h-4 shrink-0" />}
+                Continue with Google Instead
+              </Button>
             </div>
           ) : (
             <form onSubmit={handleSubmit} className="mt-6 space-y-4" noValidate>
               <div>
-                <label htmlFor="forgot-email" className="block text-xs font-medium text-slate-700 mb-1.5">
+                <label htmlFor="forgot-email" className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
                   Registered Email Address
                 </label>
                 <input
@@ -988,12 +1045,12 @@ export function ForgotPasswordPage() {
                     if (error) setError('');
                   }}
                   placeholder="Enter your registered email address"
-                  className="w-full px-3.5 py-2.5 text-sm border border-slate-300 rounded-lg transition-all duration-150 focus:outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-500/15"
+                  className="w-full px-3.5 py-2.5 text-sm bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-lg transition-all duration-150 focus:outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-500/15"
                 />
               </div>
 
               {error && (
-                <div role="alert" className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-800 leading-relaxed">
+                <div role="alert" className="p-3 rounded-lg bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900/60 text-xs text-red-800 dark:text-red-300 leading-relaxed">
                   {error}
                 </div>
               )}
@@ -1001,6 +1058,18 @@ export function ForgotPasswordPage() {
               <Button type="submit" variant="navy" className="w-full" loading={submitting}>
                 {submitting ? 'Sending Reset Link…' : 'Send Password Reset Link'}
               </Button>
+
+              <div className="pt-2 border-t border-slate-100 dark:border-slate-800 text-center">
+                <button
+                  type="button"
+                  disabled={googleSubmitting}
+                  onClick={handleGoogleRecoverySignIn}
+                  className="inline-flex items-center justify-center gap-2 text-xs font-medium text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white cursor-pointer"
+                >
+                  <GoogleLogo className="w-3.5 h-3.5 shrink-0" />
+                  Signed up with Google? Continue with Google
+                </button>
+              </div>
             </form>
           )}
         </div>
@@ -1103,17 +1172,20 @@ export function ResetPasswordPage() {
     }
   };
 
+  const { isDark } = useTheme();
+  const isUnauthenticatedWithoutCode = !isEmailResetFlow && !activeUser;
+
   return (
-    <div className="min-h-[100dvh] bg-gradient-to-br from-[#F8FAFC] via-[#EFF4FB] to-[#E8EEF8] flex items-center justify-center p-4 safe-top safe-bottom">
+    <div className="min-h-[100dvh] bg-gradient-to-br from-[#F8FAFC] via-[#EFF4FB] to-[#E8EEF8] dark:from-slate-950 dark:via-slate-900 dark:to-slate-950 flex items-center justify-center p-4 safe-top safe-bottom">
       <motion.div
         initial={prefersReducedMotion ? false : { opacity: 0, scale: 0.98, y: 8 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
         transition={{ duration: 0.26, ease: MOTION_EASE.out }}
-        className="max-w-md w-full bg-white border border-slate-200 rounded-xl p-6 sm:p-8 shadow-sm"
+        className="max-w-md w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 sm:p-8 shadow-sm"
       >
         <div className="flex items-center justify-between gap-3 mb-4">
-          <BrandLogo size="sm" />
-          <div className="flex items-center gap-1.5 text-teal-700">
+          <BrandLogo size="sm" tone={isDark ? 'dark' : 'light'} />
+          <div className="flex items-center gap-1.5 text-teal-700 dark:text-teal-400">
             <Lock className="w-4 h-4" />
             <span className="text-xs font-semibold">Password Security</span>
           </div>
@@ -1121,13 +1193,13 @@ export function ResetPasswordPage() {
 
         {verifyingCode ? (
           <div className="py-8 text-center space-y-3">
-            <div className="w-8 h-8 rounded-lg border-2 border-slate-200 border-t-[#0F295C] animate-spin mx-auto" />
-            <p className="text-xs text-slate-500">Verifying your password reset link…</p>
+            <div className="w-8 h-8 rounded-lg border-2 border-slate-200 dark:border-slate-700 border-t-[#0F295C] dark:border-t-blue-400 animate-spin mx-auto" />
+            <p className="text-xs text-slate-500 dark:text-slate-400">Verifying your password reset link…</p>
           </div>
         ) : codeError ? (
           <div className="space-y-4">
-            <h1 className="text-xl font-bold font-display text-slate-900">Reset link expired</h1>
-            <div className="p-3.5 rounded-lg bg-red-50 border border-red-200 text-xs text-red-800 leading-relaxed">
+            <h1 className="text-xl font-bold font-display text-slate-900 dark:text-white">Reset link expired</h1>
+            <div className="p-3.5 rounded-lg bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900/60 text-xs text-red-800 dark:text-red-300 leading-relaxed">
               {codeError}
             </div>
             <div className="flex items-center gap-3">
@@ -1141,25 +1213,45 @@ export function ResetPasswordPage() {
           </div>
         ) : resetComplete ? (
           <div className="space-y-4">
-            <div className="p-4 rounded-lg bg-emerald-50 border border-emerald-200 text-sm text-emerald-950 flex items-start gap-3">
-              <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
+            <div className="p-4 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-sm text-emerald-950 dark:text-emerald-100 flex items-start gap-3">
+              <CheckCircle2 className="w-5 h-5 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
               <div>
                 <p className="font-semibold">Password updated</p>
-                <p className="text-xs text-emerald-800 mt-1">
+                <p className="text-xs text-emerald-800 dark:text-emerald-200 mt-1">
                   Your password for <span className="font-semibold">{resetEmail}</span> has been reset. You can now sign in with your new password.
                 </p>
               </div>
             </div>
-            <Button variant="navy" className="w-full" onClick={() => navigate('/login', { replace: true })}>
+            <Button variant="navy" className="w-full" onClick={() => navigate('/login?reset=success', { replace: true })}>
               Continue to Sign In
             </Button>
           </div>
+        ) : isUnauthenticatedWithoutCode ? (
+          <div className="space-y-4">
+            <div className="p-4 rounded-lg bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800 text-sm text-blue-950 dark:text-blue-100 flex items-start gap-3">
+              <CheckCircle2 className="w-5 h-5 text-blue-600 dark:text-blue-400 shrink-0 mt-0.5" />
+              <div>
+                <p className="font-semibold">Ready to sign in</p>
+                <p className="text-xs text-blue-800 dark:text-blue-200 mt-1 leading-relaxed">
+                  If you just updated your password from the reset email link, sign in with your new password below. Otherwise, request a fresh password reset email.
+                </p>
+              </div>
+            </div>
+            <div className="flex flex-col sm:flex-row gap-2.5">
+              <Button variant="navy" className="flex-1" onClick={() => navigate('/login', { replace: true })}>
+                Continue to Sign In
+              </Button>
+              <Button variant="secondary" className="flex-1" onClick={() => navigate('/forgot-password')}>
+                Send Reset Link
+              </Button>
+            </div>
+          </div>
         ) : (
           <>
-            <h1 className="text-xl font-bold font-display text-[#0F295C]">
+            <h1 className="text-xl font-bold font-display text-[#0F295C] dark:text-white">
               {isEmailResetFlow ? 'Choose a new password' : 'Set your permanent password'}
             </h1>
-            <p className="text-sm text-slate-500 mt-1">
+            <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
               {isEmailResetFlow
                 ? `Enter a new password for ${resetEmail || 'your account'}.`
                 : 'Temporary administrator-issued credentials must be replaced before accessing your dashboard.'}
@@ -1167,7 +1259,7 @@ export function ResetPasswordPage() {
 
             <form onSubmit={handleSubmit} className="mt-6 space-y-4">
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">New Password</label>
+                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">New Password</label>
                 <div className="relative">
                   <input
                     type={showPw ? 'text' : 'password'}
@@ -1175,12 +1267,12 @@ export function ResetPasswordPage() {
                     value={newPw}
                     onChange={(e) => setNewPw(e.target.value)}
                     placeholder="Minimum 8 characters"
-                    className="w-full pl-3.5 pr-10 py-2.5 text-sm border border-slate-300 rounded-lg transition-all duration-150 focus:outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-500/15"
+                    className="w-full pl-3.5 pr-10 py-2.5 text-sm bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-lg transition-all duration-150 focus:outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-500/15"
                   />
                   <button
                     type="button"
                     onClick={() => setShowPw((v) => !v)}
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
                     aria-label={showPw ? 'Hide password' : 'Show password'}
                   >
                     {showPw ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
@@ -1188,18 +1280,18 @@ export function ResetPasswordPage() {
                 </div>
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">Confirm New Password</label>
+                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">Confirm New Password</label>
                 <input
                   type={showPw ? 'text' : 'password'}
                   required
                   value={confirmPw}
                   onChange={(e) => setConfirmPw(e.target.value)}
                   placeholder="Re-enter password"
-                  className="w-full px-3.5 py-2.5 text-sm border border-slate-300 rounded-lg transition-all duration-150 focus:outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-500/15"
+                  className="w-full px-3.5 py-2.5 text-sm bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-lg transition-all duration-150 focus:outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-500/15"
                 />
               </div>
               {error && (
-                <div role="alert" className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-800">
+                <div role="alert" className="p-3 rounded-lg bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900/60 text-xs text-red-800 dark:text-red-300">
                   {error}
                 </div>
               )}

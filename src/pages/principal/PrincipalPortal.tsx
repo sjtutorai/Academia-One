@@ -1391,8 +1391,19 @@ function PrincipalTeachersView({
                           size="sm"
                           title="Send password reset email"
                           onClick={async () => {
-                            await sendPasswordResetEmail(auth, t.email).catch(() => undefined);
-                            pushToast('success', `Password reset link sent to ${t.email}.`);
+                            try {
+                              await sendPasswordResetEmail(auth, t.email.trim().toLowerCase());
+                              pushToast('success', `Password reset link sent to ${t.email}.`);
+                            } catch (err: unknown) {
+                              const code = (err as { code?: string })?.code || '';
+                              if (code === 'auth/too-many-requests') {
+                                pushToast('error', 'Too many reset requests. Please wait a few minutes.');
+                              } else if (code === 'auth/operation-not-allowed') {
+                                pushToast('error', 'Email/Password sign-in is disabled in Firebase Console.');
+                              } else {
+                                pushToast('error', err instanceof Error ? err.message : 'Unable to send password reset email.');
+                              }
+                            }
                           }}
                         >
                           <KeyRound className="w-3.5 h-3.5" />

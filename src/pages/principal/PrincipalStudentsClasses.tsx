@@ -2626,11 +2626,13 @@ export function PrincipalClassesSubjectsView({
                         className="px-2 py-1 text-[11px] font-medium text-slate-900 dark:text-white bg-white dark:bg-slate-800 rounded border border-blue-400/40 max-w-[160px]"
                       >
                         <option value="">No room</option>
-                        {rooms.map((r) => (
-                          <option key={r.id} value={r.id}>
-                            {r.name} ({r.roomNumber})
-                          </option>
-                        ))}
+                        {rooms
+                          .filter((r) => r.roomType === 'classroom' || r.id === detailClass.roomId)
+                          .map((r) => (
+                            <option key={r.id} value={r.id}>
+                              {r.name} ({r.roomNumber})
+                            </option>
+                          ))}
                       </select>
                     ) : (
                       <span className="text-[11px] font-medium text-white">{detailClass.roomName || 'Unassigned'}</span>
@@ -2914,17 +2916,19 @@ export function PrincipalClassesSubjectsView({
 
           <div className="grid sm:grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">Homeroom</label>
+              <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">Classroom (Homeroom)</label>
               <select
                 value={classForm.roomId}
                 onChange={(e) => setClassForm({ ...classForm, roomId: e.target.value })}
-                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
+                className="w-full px-3 py-2 text-sm border border-slate-300 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100"
               >
                 <option value="">Unassigned</option>
-                {rooms.map((r) => (
-                  <option key={r.id} value={r.id}>{r.name} ({r.capacity} seats)</option>
-                ))}
-                <option value="__custom__">+ Enter / Create Room Name…</option>
+                {rooms
+                  .filter((r) => r.roomType === 'classroom' || r.id === classForm.roomId)
+                  .map((r) => (
+                    <option key={r.id} value={r.id}>{r.name} ({r.capacity} seats)</option>
+                  ))}
+                <option value="__custom__">+ Enter / Create Classroom…</option>
               </select>
               {classForm.roomId === '__custom__' && (
                 <input
@@ -2932,7 +2936,7 @@ export function PrincipalClassesSubjectsView({
                   value={classForm.customRoomName}
                   onChange={(e) => setClassForm({ ...classForm, customRoomName: e.target.value })}
                   placeholder="Room 204 - East Wing"
-                  className="mt-2 w-full px-3 py-2 text-xs border border-teal-300 rounded-lg bg-teal-50/30 focus:outline-none focus:border-teal-600"
+                  className="mt-2 w-full px-3 py-2 text-xs border border-teal-300 dark:border-teal-700 rounded-lg bg-teal-50/30 dark:bg-teal-950/30 text-slate-900 dark:text-slate-100 focus:outline-none focus:border-teal-600"
                 />
               )}
             </div>
@@ -3124,8 +3128,10 @@ export function PrincipalClassesSubjectsView({
 }
 
 // ============================================================================
-// Room Management
+// Room Management (Edit, Delete & Restrict Assignment to Classes and Halls)
 // ============================================================================
+const isHallRoomType = (type: Room['roomType']) => type === 'exam_hall' || type === 'auditorium';
+
 export function PrincipalRoomsView({
   rooms,
   classes,
@@ -3142,111 +3148,539 @@ export function PrincipalRoomsView({
   canWrite: boolean;
 }) {
   const { pushToast } = useToast();
+  const [filterCategory, setFilterCategory] = useState<'all' | 'classroom' | 'hall'>('all');
   const [open, setOpen] = useState(false);
+  const [editingRoom, setEditingRoom] = useState<Room | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<Room | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [selectedClassIds, setSelectedClassIds] = useState<string[]>([]);
   const [form, setForm] = useState({
     roomNumber: '',
     name: '',
     building: 'Main Block',
     capacity: '35',
     roomType: 'classroom' as Room['roomType'],
+    status: 'active' as Room['status'],
   });
 
-  const handleAddRoom = async (e: React.FormEvent) => {
+  const sortedClasses = useMemo(() => sortClassesInOrder(classes), [classes]);
+
+  const classroomCount = useMemo(
+    () => rooms.filter((r) => r.roomType === 'classroom').length,
+    [rooms],
+  );
+  const hallCount = useMemo(
+    () => rooms.filter((r) => isHallRoomType(r.roomType)).length,
+    [rooms],
+  );
+
+  const visibleRooms = useMemo(() => {
+    if (filterCategory === 'classroom') return rooms.filter((r) => r.roomType === 'classroom');
+    if (filterCategory === 'hall') return rooms.filter((r) => isHallRoomType(r.roomType));
+    return rooms;
+  }, [rooms, filterCategory]);
+
+  const openCreateModal = () => {
+    setEditingRoom(null);
+    setForm({
+      roomNumber: '',
+      name: '',
+      building: 'Main Block',
+      capacity: '35',
+      roomType: filterCategory === 'hall' ? 'exam_hall' : 'classroom',
+      status: 'active',
+    });
+    setSelectedClassIds([]);
+    setOpen(true);
+  };
+
+  const openEditModal = (r: Room) => {
+    setEditingRoom(r);
+    setForm({
+      roomNumber: r.roomNumber,
+      name: r.name,
+      building: r.building,
+      capacity: String(r.capacity),
+      roomType: r.roomType,
+      status: r.status,
+    });
+    setSelectedClassIds(classes.filter((c) => c.roomId === r.id).map((c) => c.id));
+    setOpen(true);
+  };
+
+  const toggleClassAssignment = (classId: string) => {
+    setSelectedClassIds((prev) =>
+      prev.includes(classId) ? prev.filter((id) => id !== classId) : [...prev, classId],
+    );
+  };
+
+  const handleSaveRoom = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!canWrite) return;
-    const id = generateId('rm');
-    try {
-      await setDoc(doc(db, 'rooms', id), {
-        id,
-        schoolId,
-        roomNumber: form.roomNumber.trim().slice(0, 32),
-        name: form.name.trim().slice(0, 80),
-        building: form.building.trim().slice(0, 80),
-        capacity: Math.max(1, Number(form.capacity) || 30),
-        roomType: form.roomType,
-        available: true,
-        status: 'active',
-        createdBy: actor.uid,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-      pushToast('success', `Room "${form.name.trim()}" added.`);
-      setOpen(false);
-    } catch (err) {
-      handleFirestoreError(err, OperationType.CREATE, `rooms/${id}`);
+    if (!canWrite || saving) return;
+    const cleanNumber = form.roomNumber.trim().slice(0, 32);
+    const cleanName = form.name.trim().slice(0, 80);
+    const cleanBuilding = form.building.trim().slice(0, 80);
+    const cleanCapacity = Math.max(1, Math.min(1000, Number(form.capacity) || 30));
+    if (!cleanNumber || !cleanName || !cleanBuilding) {
+      pushToast('error', 'Room number, name, and building are required.');
+      return;
     }
+
+    setSaving(true);
+    const roomId = editingRoom ? editingRoom.id : generateId('rm');
+    try {
+      if (editingRoom) {
+        await updateDoc(doc(db, 'rooms', roomId), {
+          roomNumber: cleanNumber,
+          name: cleanName,
+          building: cleanBuilding,
+          capacity: cleanCapacity,
+          roomType: form.roomType,
+          available: form.status === 'active',
+          status: form.status,
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        await setDoc(doc(db, 'rooms', roomId), {
+          id: roomId,
+          schoolId,
+          roomNumber: cleanNumber,
+          name: cleanName,
+          building: cleanBuilding,
+          capacity: cleanCapacity,
+          roomType: form.roomType,
+          available: true,
+          status: 'active',
+          createdBy: actor.uid,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+
+      // Sync class assignments: only Classrooms can be assigned to Classes; Halls unassign any legacy classes
+      const desiredClassIds = form.roomType === 'classroom' ? selectedClassIds : [];
+      const previouslyAssigned = classes.filter((c) => c.roomId === roomId).map((c) => c.id);
+      const toAssign = desiredClassIds.filter((cid) => !previouslyAssigned.includes(cid));
+      const toUnassign = previouslyAssigned.filter((cid) => !desiredClassIds.includes(cid));
+      const toRename = editingRoom && editingRoom.name !== cleanName
+        ? desiredClassIds.filter((cid) => previouslyAssigned.includes(cid))
+        : [];
+
+      await Promise.all([
+        ...toAssign.map((cid) =>
+          updateDoc(doc(db, 'classes', cid), {
+            roomId,
+            roomName: cleanName,
+            updatedAt: serverTimestamp(),
+          }),
+        ),
+        ...toUnassign.map((cid) =>
+          updateDoc(doc(db, 'classes', cid), {
+            roomId: '',
+            roomName: '',
+            updatedAt: serverTimestamp(),
+          }),
+        ),
+        ...toRename.map((cid) =>
+          updateDoc(doc(db, 'classes', cid), {
+            roomName: cleanName,
+            updatedAt: serverTimestamp(),
+          }),
+        ),
+      ]);
+
+      // Keep scheduled exam roomName synced if the room was renamed
+      if (editingRoom && editingRoom.name !== cleanName) {
+        const linkedExams = examinations.filter((ex) => ex.roomId === roomId);
+        await Promise.all(
+          linkedExams.map((ex) =>
+            updateDoc(doc(db, 'examinations', ex.id), {
+              roomName: cleanName,
+              updatedAt: serverTimestamp(),
+            }).catch(() => undefined),
+          ),
+        );
+      }
+
+      await recordAuditLog({
+        schoolId,
+        actorUid: actor.uid,
+        actorName: actor.displayName,
+        actorRole: actor.role,
+        action: editingRoom ? 'UPDATE_ROOM' : 'CREATE_ROOM',
+        targetType: 'room',
+        targetId: roomId,
+        targetLabel: `${cleanName} (#${cleanNumber})`,
+        details: `type=${form.roomType}; capacity=${cleanCapacity}; classes=${desiredClassIds.length}`,
+      });
+
+      pushToast('success', editingRoom ? `Room "${cleanName}" updated.` : `Room "${cleanName}" added.`);
+      setOpen(false);
+      setEditingRoom(null);
+    } catch (err) {
+      handleFirestoreError(err, editingRoom ? OperationType.UPDATE : OperationType.CREATE, `rooms/${roomId}`);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleConfirmDeleteRoom = async () => {
+    if (!canWrite || !deleteTarget || deleting) return;
+    setDeleting(true);
+    try {
+      const linkedClasses = classes.filter((c) => c.roomId === deleteTarget.id);
+      await Promise.all(
+        linkedClasses.map((c) =>
+          updateDoc(doc(db, 'classes', c.id), {
+            roomId: '',
+            roomName: '',
+            updatedAt: serverTimestamp(),
+          }).catch(() => undefined),
+        ),
+      );
+      await deleteDoc(doc(db, 'rooms', deleteTarget.id));
+      await recordAuditLog({
+        schoolId,
+        actorUid: actor.uid,
+        actorName: actor.displayName,
+        actorRole: actor.role,
+        action: 'DELETE_ROOM',
+        targetType: 'room',
+        targetId: deleteTarget.id,
+        targetLabel: `${deleteTarget.name} (#${deleteTarget.roomNumber})`,
+      });
+      pushToast('success', `Room "${deleteTarget.name}" deleted.`);
+      setDeleteTarget(null);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, `rooms/${deleteTarget.id}`);
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  const formatRoomTypeLabel = (type: Room['roomType']) => {
+    if (type === 'classroom') return 'Classroom (For Classes)';
+    if (type === 'exam_hall') return 'Exam Hall';
+    if (type === 'auditorium') return 'Auditorium / Hall';
+    return type.replace(/_/g, ' ');
   };
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <p className="text-xs text-slate-500">Manage classrooms, labs, and exam halls with automatic capacity & overlap warnings.</p>
-        <Button variant="primary" size="sm" onClick={() => setOpen(true)} disabled={!canWrite}>
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="inline-flex p-1 bg-slate-100 dark:bg-slate-800 rounded-lg text-xs">
+            <button
+              type="button"
+              onClick={() => setFilterCategory('all')}
+              className={`px-3 py-1.5 rounded-md font-medium cursor-pointer transition-colors ${
+                filterCategory === 'all'
+                  ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-xs'
+                  : 'text-slate-600 dark:text-slate-400'
+              }`}
+            >
+              All ({rooms.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setFilterCategory('classroom')}
+              className={`px-3 py-1.5 rounded-md font-medium cursor-pointer transition-colors ${
+                filterCategory === 'classroom'
+                  ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-xs'
+                  : 'text-slate-600 dark:text-slate-400'
+              }`}
+            >
+              Classrooms ({classroomCount})
+            </button>
+            <button
+              type="button"
+              onClick={() => setFilterCategory('hall')}
+              className={`px-3 py-1.5 rounded-md font-medium cursor-pointer transition-colors ${
+                filterCategory === 'hall'
+                  ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-xs'
+                  : 'text-slate-600 dark:text-slate-400'
+              }`}
+            >
+              Halls ({hallCount})
+            </button>
+          </div>
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            Rooms are dedicated strictly to Classes (Classrooms) and Halls (Exam Halls &amp; Auditoriums).
+          </p>
+        </div>
+
+        <Button variant="primary" size="sm" onClick={openCreateModal} disabled={!canWrite}>
           <Plus className="w-4 h-4" />
           Add Room
         </Button>
       </div>
 
-      <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-4">
-        {rooms.map((r) => {
-          const homeroomFor = classes.filter((c) => c.roomId === r.id);
-          const examBookings = examinations.filter((e) => e.roomId === r.id && e.status === 'scheduled');
-          return (
-            <div key={r.id} className="bg-white border border-slate-200 rounded-xl p-5">
-              <div className="flex items-center justify-between">
-                <span className="font-mono text-xs text-slate-500">#{r.roomNumber} · {r.building}</span>
-                <StatusText status={r.status} />
-              </div>
-              <h3 className="text-base font-bold font-display text-slate-900 mt-1">{r.name}</h3>
-              <p className="text-xs text-slate-600 mt-1 tabular-nums">
-                Type: {r.roomType.replace(/_/g, ' ')} · Capacity: <strong>{r.capacity}</strong>
-              </p>
-              <div className="mt-3 pt-3 border-t border-slate-100 text-xs text-slate-500 space-y-1">
-                <p>Assigned Classes: {homeroomFor.map((c) => c.code).join(', ') || 'None'}</p>
-                <p>Scheduled Exam Bookings: {examBookings.length}</p>
-              </div>
-            </div>
-          );
-        })}
-      </div>
+      {visibleRooms.length === 0 ? (
+        <EmptyState
+          title="No rooms in this category"
+          description="Add classrooms for your classes or exam halls for scheduled assessments."
+          actionLabel={canWrite ? 'Add Room' : undefined}
+          onAction={canWrite ? openCreateModal : undefined}
+        />
+      ) : (
+        <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-4">
+          {visibleRooms.map((r) => {
+            const homeroomFor = classes.filter((c) => c.roomId === r.id);
+            const examBookings = examinations.filter((e) => e.roomId === r.id && e.status === 'scheduled');
+            const isHall = isHallRoomType(r.roomType);
+            return (
+              <div
+                key={r.id}
+                className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 flex flex-col justify-between"
+              >
+                <div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-mono text-xs text-slate-500 dark:text-slate-400">
+                      #{r.roomNumber} · {r.building}
+                    </span>
+                    <StatusText status={r.status} />
+                  </div>
+                  <h3 className="text-base font-bold font-display text-slate-900 dark:text-white mt-1">
+                    {r.name}
+                  </h3>
+                  <p className="text-xs text-slate-600 dark:text-slate-300 mt-1 tabular-nums">
+                    Scope: <span className="font-semibold">{formatRoomTypeLabel(r.roomType)}</span> · Capacity:{' '}
+                    <strong>{r.capacity}</strong>
+                  </p>
+                  <div className="mt-3 pt-3 border-t border-slate-100 dark:border-slate-800 text-xs text-slate-500 dark:text-slate-400 space-y-1">
+                    {isHall ? (
+                      <p>
+                        Scheduled Exam / Hall Bookings:{' '}
+                        <strong className="text-slate-800 dark:text-slate-200">{examBookings.length}</strong>
+                      </p>
+                    ) : (
+                      <>
+                        <p>
+                          Assigned Classes:{' '}
+                          <strong className="text-slate-800 dark:text-slate-200">
+                            {homeroomFor.map((c) => c.code).join(', ') || 'Unassigned'}
+                          </strong>
+                        </p>
+                        {examBookings.length > 0 && (
+                          <p>Scheduled Exam Bookings: {examBookings.length}</p>
+                        )}
+                      </>
+                    )}
+                  </div>
+                </div>
 
-      <Modal open={open} onClose={() => setOpen(false)} title="Create Campus Room" maxWidth="max-w-md">
-        <form onSubmit={handleAddRoom} className="space-y-4">
+                {canWrite && (
+                  <div className="mt-4 pt-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-end gap-2">
+                    <Button variant="secondary" size="sm" onClick={() => openEditModal(r)}>
+                      <Pencil className="w-3.5 h-3.5" />
+                      Edit
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="text-red-600 hover:text-red-700 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950/40"
+                      onClick={() => setDeleteTarget(r)}
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      Delete
+                    </Button>
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      <Modal
+        open={open}
+        onClose={() => {
+          setOpen(false);
+          setEditingRoom(null);
+        }}
+        title={editingRoom ? `Edit Room — ${editingRoom.name}` : 'Create Campus Room'}
+        maxWidth="max-w-lg"
+      >
+        <form onSubmit={handleSaveRoom} className="space-y-4">
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">Room Number *</label>
-              <input type="text" required value={form.roomNumber} onChange={(e) => setForm({ ...form, roomNumber: e.target.value })} placeholder="304" className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-lg" />
+              <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">Room Number *</label>
+              <input
+                type="text"
+                required
+                value={form.roomNumber}
+                onChange={(e) => setForm({ ...form, roomNumber: e.target.value })}
+                placeholder="101 or EH-01"
+                className="w-full px-3 py-2 text-sm font-mono border border-slate-300 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100"
+              />
             </div>
             <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">Capacity *</label>
-              <input type="number" min={1} max={1000} required value={form.capacity} onChange={(e) => setForm({ ...form, capacity: e.target.value })} className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg tabular-nums" />
+              <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">Capacity *</label>
+              <input
+                type="number"
+                min={1}
+                max={1000}
+                required
+                value={form.capacity}
+                onChange={(e) => setForm({ ...form, capacity: e.target.value })}
+                className="w-full px-3 py-2 text-sm border border-slate-300 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 tabular-nums"
+              />
             </div>
           </div>
+
           <div>
-            <label className="block text-xs font-medium text-slate-700 mb-1">Room Name *</label>
-            <input type="text" required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="Chemistry Lab 304" className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg" />
+            <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">Room / Hall Name *</label>
+            <input
+              type="text"
+              required
+              value={form.name}
+              onChange={(e) => setForm({ ...form, name: e.target.value })}
+              placeholder={form.roomType === 'classroom' ? 'Classroom 101' : 'Examination Hall A'}
+              className="w-full px-3 py-2 text-sm border border-slate-300 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100"
+            />
           </div>
+
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">Building / Block *</label>
-              <input type="text" required value={form.building} onChange={(e) => setForm({ ...form, building: e.target.value })} className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg" />
+              <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">Building / Block *</label>
+              <input
+                type="text"
+                required
+                value={form.building}
+                onChange={(e) => setForm({ ...form, building: e.target.value })}
+                className="w-full px-3 py-2 text-sm border border-slate-300 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100"
+              />
             </div>
             <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">Room Type</label>
-              <select value={form.roomType} onChange={(e) => setForm({ ...form, roomType: e.target.value as Room['roomType'] })} className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white">
-                <option value="classroom">Classroom</option>
-                <option value="science_lab">Science Lab</option>
-                <option value="computer_lab">Computer Lab</option>
-                <option value="exam_hall">Exam Hall</option>
-                <option value="auditorium">Auditorium</option>
+              <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">Room Scope *</label>
+              <select
+                value={form.roomType}
+                onChange={(e) => setForm({ ...form, roomType: e.target.value as Room['roomType'] })}
+                className="w-full px-3 py-2 text-sm border border-slate-300 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100"
+              >
+                <option value="classroom">Classroom (For Classes)</option>
+                <option value="exam_hall">Exam Hall (For Halls)</option>
+                <option value="auditorium">Auditorium / Hall (For Halls)</option>
+                {editingRoom && (editingRoom.roomType === 'science_lab' || editingRoom.roomType === 'computer_lab') && (
+                  <option value={editingRoom.roomType}>
+                    {editingRoom.roomType === 'science_lab' ? 'Science Lab (Legacy)' : 'Computer Lab (Legacy)'}
+                  </option>
+                )}
               </select>
             </div>
           </div>
-          <div className="flex justify-end gap-3">
-            <Button type="button" variant="secondary" onClick={() => setOpen(false)}>Cancel</Button>
-            <Button type="submit" variant="primary">Create Room</Button>
+
+          {editingRoom && (
+            <div>
+              <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">Room Status</label>
+              <select
+                value={form.status}
+                onChange={(e) => setForm({ ...form, status: e.target.value as Room['status'] })}
+                className="w-full px-3 py-2 text-sm border border-slate-300 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100"
+              >
+                <option value="active">Active</option>
+                <option value="maintenance">Maintenance</option>
+                <option value="inactive">Inactive</option>
+              </select>
+            </div>
+          )}
+
+          {form.roomType === 'classroom' ? (
+            <div className="rounded-lg border border-slate-200 dark:border-slate-700 p-3 bg-slate-50/70 dark:bg-slate-800/50 space-y-2">
+              <div className="flex items-center justify-between">
+                <label className="text-xs font-semibold text-slate-700 dark:text-slate-200">
+                  Assign to Classes (Optional)
+                </label>
+                <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                  {selectedClassIds.length} selected
+                </span>
+              </div>
+              {sortedClasses.length === 0 ? (
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  No classes created yet. You can assign this classroom once classes are added.
+                </p>
+              ) : (
+                <div className="max-h-36 overflow-y-auto grid sm:grid-cols-2 gap-1.5 pr-1">
+                  {sortedClasses.map((cls) => {
+                    const checked = selectedClassIds.includes(cls.id);
+                    const assignedElsewhere = Boolean(cls.roomId && cls.roomId !== editingRoom?.id);
+                    return (
+                      <label
+                        key={cls.id}
+                        className={`flex items-center gap-2 px-2.5 py-1.5 rounded-md border text-xs cursor-pointer transition-colors ${
+                          checked
+                            ? 'bg-blue-50 dark:bg-blue-950/40 border-blue-300 dark:border-blue-700 text-blue-900 dark:text-blue-200'
+                            : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300'
+                        }`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => toggleClassAssignment(cls.id)}
+                          className="rounded border-slate-300 text-blue-600"
+                        />
+                        <span className="truncate font-medium">{cls.name}</span>
+                        {assignedElsewhere && !checked && (
+                          <span className="ml-auto text-[10px] text-slate-400 truncate max-w-[70px]">
+                            ({cls.roomName || 'Assigned'})
+                          </span>
+                        )}
+                      </label>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          ) : (
+            <div className="rounded-lg border border-blue-200 dark:border-blue-900/60 bg-blue-50/70 dark:bg-blue-950/30 p-3 text-xs text-blue-900 dark:text-blue-200">
+              Halls are reserved for Examinations &amp; School Hall events and will not be assigned as daily class homerooms.
+            </div>
+          )}
+
+          <div className="flex justify-end gap-3 pt-1">
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() => {
+                setOpen(false);
+                setEditingRoom(null);
+              }}
+            >
+              Cancel
+            </Button>
+            <Button type="submit" variant="primary" loading={saving}>
+              {editingRoom ? 'Save Room Changes' : 'Create Room'}
+            </Button>
           </div>
         </form>
+      </Modal>
+
+      <Modal
+        open={Boolean(deleteTarget)}
+        onClose={() => setDeleteTarget(null)}
+        title="Delete Campus Room"
+        maxWidth="max-w-md"
+      >
+        {deleteTarget && (
+          <div className="space-y-4">
+            <p className="text-sm text-slate-600 dark:text-slate-300">
+              Are you sure you want to delete{' '}
+              <strong className="text-slate-900 dark:text-white">
+                {deleteTarget.name} (#{deleteTarget.roomNumber})
+              </strong>
+              ? Any classes currently assigned to this room will be unassigned automatically.
+            </p>
+            <div className="flex justify-end gap-3">
+              <Button type="button" variant="secondary" onClick={() => setDeleteTarget(null)}>
+                Cancel
+              </Button>
+              <Button type="button" variant="danger" loading={deleting} onClick={handleConfirmDeleteRoom}>
+                Delete Room
+              </Button>
+            </div>
+          </div>
+        )}
       </Modal>
     </div>
   );

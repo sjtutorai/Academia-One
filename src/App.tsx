@@ -156,9 +156,11 @@ export default function App() {
 
                 {/* Unified Authentication Routes */}
                 <Route path="/login" element={<SignInPage />} />
+                <Route path="/sign-in" element={<SignInPage />} />
                 <Route path="/signup" element={<SignUpPage />} />
                 <Route path="/verify-email" element={<EmailVerificationPage />} />
                 <Route path="/auth/action" element={<FirebaseAuthActionPage />} />
+                <Route path="/__/auth/action" element={<FirebaseAuthActionPage />} />
                 <Route path="/forgot-password" element={<ForgotPasswordPage />} />
                 <Route path="/reset-password" element={<ResetPasswordPage />} />
                 <Route path="/access-denied" element={<AccessDeniedRoute />} />

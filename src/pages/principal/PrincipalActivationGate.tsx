@@ -1146,11 +1146,9 @@ export function PrincipalActivationGate({
                       }}
                       className="sm:col-span-3 px-2.5 py-1.5 text-sm bg-white border border-slate-300 rounded-lg"
                     >
-                      <option value="classroom">Classroom</option>
-                      <option value="science_lab">Science Lab</option>
-                      <option value="computer_lab">Computer Lab</option>
-                      <option value="exam_hall">Exam Hall</option>
-                      <option value="auditorium">Auditorium</option>
+                      <option value="classroom">Classroom (For Classes)</option>
+                      <option value="exam_hall">Exam Hall (For Halls)</option>
+                      <option value="auditorium">Auditorium / Hall (For Halls)</option>
                     </select>
                     <div className="sm:col-span-1 text-right">
                       <button
