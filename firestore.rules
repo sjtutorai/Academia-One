@@ -136,7 +136,7 @@ service cloud.firestore {
 
     function isValidSchool(data) {
       return data.keys().hasAll(['id', 'name', 'code', 'academicYear', 'status', 'subscriptionPlanId', 'subscriptionStatus', 'createdBy', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['id', 'name', 'code', 'address', 'email', 'phone', 'academicYear', 'status', 'principalUid', 'principalUsername', 'principalName', 'principalEmail', 'subscriptionPlanId', 'subscriptionStatus', 'subscriptionStart', 'subscriptionEnd', 'coordinatorCount', 'teacherCount', 'studentCount', 'allocatedCoordinators', 'allocatedTeachers', 'allocatedStudents', 'settings', 'source', 'schoolType', 'board', 'logoDataUrl', 'schoolPrefix', 'activationCode', 'activationVerified', 'setupCompleted', 'isDemo', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'name', 'code', 'address', 'email', 'phone', 'academicYear', 'status', 'principalUid', 'principalUsername', 'principalName', 'principalEmail', 'subscriptionPlanId', 'subscriptionStatus', 'subscriptionStart', 'subscriptionEnd', 'coordinatorCount', 'teacherCount', 'studentCount', 'allocatedCoordinators', 'allocatedTeachers', 'allocatedStudents', 'settings', 'source', 'institutionCategory', 'schoolType', 'board', 'logoDataUrl', 'schoolPrefix', 'activationCode', 'activationVerified', 'setupCompleted', 'isDemo', 'createdBy', 'createdAt', 'updatedAt'])
         && isValidId(data.id)
         && isShortString(data.name, 2, 140)
         && isShortString(data.code, 2, 24)
@@ -145,6 +145,7 @@ service cloud.firestore {
         && isShortString(data.subscriptionPlanId, 1, 128)
         && data.subscriptionStatus in ['active', 'trial', 'grace_readonly', 'expired']
         && isShortString(data.createdBy, 1, 128)
+        && (!('institutionCategory' in data) || data.institutionCategory in ['school', 'institute'])
         && isOptString(data, 'address', 300)
         && isOptString(data, 'email', 160)
         && isOptString(data, 'principalUid', 128)
@@ -536,13 +537,14 @@ service cloud.firestore {
 
     function isValidSchoolApplication(data) {
       return data.keys().hasAll(['id', 'applicationNumber', 'applicantName', 'applicantEmail', 'schoolName', 'academicYear', 'schoolEmail', 'address', 'principalName', 'principalEmail', 'authMethod', 'requestedPlanId', 'status', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['id', 'applicationNumber', 'applicantUid', 'applicantName', 'applicantDesignation', 'applicantEmail', 'applicantPhone', 'organizationName', 'preferredContactMethod', 'authorityRelationship', 'applicantIsPrincipal', 'contactVerified', 'schoolName', 'displayName', 'institutionType', 'affiliationBoard', 'mediumOfInstruction', 'establishedYear', 'externalRecognitionCode', 'logoDataUrl', 'academicYear', 'website', 'schoolEmail', 'schoolPhone', 'alternateContact', 'country', 'stateRegion', 'district', 'city', 'postalCode', 'address', 'campusAddress', 'classesOffered', 'classSectionPlan', 'schoolPrefix', 'estimatedCoordinators', 'estimatedStudents', 'estimatedTeachers', 'workingDaysSummary', 'principalName', 'principalEmail', 'principalPhone', 'principalDesignation', 'authMethod', 'requestedPlanId', 'consentPolicyVersion', 'status', 'internalNotes', 'applicantMessage', 'decisionNote', 'approvedSchoolId', 'approvedSchoolCode', 'reviewedBy', 'activityLog', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'applicationNumber', 'applicantUid', 'applicantName', 'applicantDesignation', 'applicantEmail', 'applicantPhone', 'organizationName', 'preferredContactMethod', 'authorityRelationship', 'applicantIsPrincipal', 'contactVerified', 'schoolName', 'displayName', 'institutionCategory', 'institutionType', 'affiliationBoard', 'mediumOfInstruction', 'establishedYear', 'externalRecognitionCode', 'logoDataUrl', 'academicYear', 'website', 'schoolEmail', 'schoolPhone', 'alternateContact', 'country', 'stateRegion', 'district', 'city', 'postalCode', 'address', 'campusAddress', 'classesOffered', 'classSectionPlan', 'schoolPrefix', 'estimatedCoordinators', 'estimatedStudents', 'estimatedTeachers', 'workingDaysSummary', 'principalName', 'principalEmail', 'principalPhone', 'principalDesignation', 'authMethod', 'requestedPlanId', 'consentPolicyVersion', 'status', 'internalNotes', 'applicantMessage', 'decisionNote', 'approvedSchoolId', 'approvedSchoolCode', 'reviewedBy', 'activityLog', 'createdAt', 'updatedAt'])
         && isValidId(data.id)
         && isValidId(data.applicationNumber)
         && isOptString(data, 'applicantUid', 128)
         && isShortString(data.applicantName, 2, 120)
         && isShortString(data.applicantEmail, 3, 160)
         && isShortString(data.schoolName, 2, 200)
+        && (!('institutionCategory' in data) || data.institutionCategory in ['school', 'institute'])
         && isShortString(data.academicYear, 2, 40)
         && isShortString(data.schoolEmail, 3, 160)
         && isShortString(data.address, 2, 500)

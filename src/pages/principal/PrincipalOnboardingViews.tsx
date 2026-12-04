@@ -1162,7 +1162,32 @@ export function PrincipalJoinRequestsView({
     setSubjectsCsv(req.requestedClassInfo || '');
     setSelectedSubjectIds([]);
     if (req.requestedRole === 'coordinator') {
-      setSelectedClassIds(gradeGroups[0]?.sections.map((c) => c.id) || []);
+      const infoLower = (req.requestedClassInfo || '').toLowerCase();
+      let preselectedIds = classes
+        .filter(
+          (c) =>
+            (c.gradeLevel && infoLower.includes(c.gradeLevel.toLowerCase())) ||
+            (c.name && infoLower.includes(c.name.toLowerCase())) ||
+            (c.code && infoLower.includes(c.code.toLowerCase())),
+        )
+        .map((c) => c.id);
+
+      if (preselectedIds.length === 0 && req.accessCode) {
+        const seqMatch = /C(\d{1,5})$/.exec(req.accessCode.toUpperCase());
+        if (seqMatch) {
+          const seqNum = parseInt(seqMatch[1], 10);
+          const slots: SchoolCodeClassSlot[] = classes.map((c) => ({
+            classId: c.id,
+            classCode: c.code,
+            className: c.name,
+            gradeLevel: c.gradeLevel,
+            section: c.section,
+          }));
+          const maxCoord = Math.max(seqNum, school?.allocatedCoordinators ?? school?.coordinatorCount ?? 6);
+          preselectedIds = resolveCoordinatorClassesForIndex(slots, seqNum, maxCoord).map((s) => s.classId);
+        }
+      }
+      setSelectedClassIds(preselectedIds.length > 0 ? preselectedIds : gradeGroups[0]?.sections.map((c) => c.id) || []);
     } else {
       setSelectedClassIds([]);
     }

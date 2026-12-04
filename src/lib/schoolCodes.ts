@@ -626,6 +626,26 @@ export async function resolveSchoolAccessCode(
               section: memberRec.className?.split('Section ')[1] || '',
             }
           : null;
+        let assignedCoordinatorClasses: SchoolCodeClassSlot[] | undefined;
+        if (memberRec.role === 'coordinator') {
+          const allSlots = schoolEntry.classSections || [];
+          const seqMatch = /C(\d{1,5})$/.exec(memberRec.code.toUpperCase());
+          const seqNum = seqMatch ? parseInt(seqMatch[1], 10) : 0;
+          if (memberRec.className && allSlots.length > 0) {
+            const labelLower = memberRec.className.toLowerCase();
+            const matchedByLabel = allSlots.filter(
+              (slot) =>
+                (slot.gradeLevel && labelLower.includes(slot.gradeLevel.toLowerCase())) ||
+                (slot.className && labelLower.includes(slot.className.toLowerCase())) ||
+                (slot.classCode && labelLower.includes(slot.classCode.toLowerCase())),
+            );
+            assignedCoordinatorClasses = matchedByLabel.length > 0 ? matchedByLabel : undefined;
+          }
+          if (!assignedCoordinatorClasses && seqNum >= 1 && allSlots.length > 0) {
+            const maxCoord = Math.max(seqNum, schoolEntry.coordinatorCount ?? 6);
+            assignedCoordinatorClasses = resolveCoordinatorClassesForIndex(allSlots, seqNum, maxCoord);
+          }
+        }
         return {
           ok: true,
           schoolEntry,
@@ -635,6 +655,7 @@ export async function resolveSchoolAccessCode(
           role: memberRec.role,
           assignedClass: assignedSlot,
           assignedRollNumber: memberRec.rollNumber || undefined,
+          assignedCoordinatorClasses,
           memberCodeRecord: memberRec,
         };
       }

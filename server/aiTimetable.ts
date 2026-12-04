@@ -1,4 +1,4 @@
-import { GoogleGenAI, Type } from '@google/genai';
+import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
 
 export interface AiTimetableSlotInput {
   periodNumber: number;
@@ -98,9 +98,26 @@ export class AiTimetableHttpError extends Error {
 }
 
 const VALID_DAYS = new Set(['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']);
+const TIMETABLE_MODELS = ['gemini-4-hydrogen', 'gemini-3.1-flash-lite'] as const;
 
 function timesOverlap(s1: string, e1: string, s2: string, e2: string): boolean {
   return s1 < e2 && s2 < e1;
+}
+
+function normalizeKey(value: string): string {
+  return value.toLowerCase().replace(/[^a-z0-9]/g, '');
+}
+
+function extractJsonText(raw: string): string {
+  const trimmed = raw.trim();
+  const fenced = /^```(?:json)?\s*([\s\S]*?)\s*```$/i.exec(trimmed);
+  if (fenced) return fenced[1].trim();
+  const firstBrace = trimmed.indexOf('{');
+  const lastBrace = trimmed.lastIndexOf('}');
+  if (firstBrace >= 0 && lastBrace > firstBrace) {
+    return trimmed.slice(firstBrace, lastBrace + 1);
+  }
+  return trimmed;
 }
 
 function getGeminiClient(): GoogleGenAI {
@@ -127,7 +144,13 @@ function getGeminiClient(): GoogleGenAI {
   });
 }
 
-async function callWithRetry<T>(fn: () => Promise<T>, maxAttempts = 2): Promise<T> {
+function isTransientHighDemandError(msg: string): boolean {
+  return /500|502|503|504|UNAVAILABLE|INTERNAL|high demand|overloaded|temporarily|timeout|ECONNRESET|ETIMEDOUT|fetch failed|network/i.test(
+    msg,
+  );
+}
+
+async function callWithRetry<T>(fn: () => Promise<T>, maxAttempts = 3): Promise<T> {
   let lastError: unknown;
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     try {
@@ -135,12 +158,68 @@ async function callWithRetry<T>(fn: () => Promise<T>, maxAttempts = 2): Promise<
     } catch (err) {
       lastError = err;
       const msg = err instanceof Error ? err.message : String(err);
-      const isTransient = /500|502|503|504|UNAVAILABLE|INTERNAL|timeout|network/i.test(msg);
-      if (!isTransient || attempt === maxAttempts) break;
-      await new Promise((resolve) => setTimeout(resolve, 600 * attempt));
+      if (!isTransientHighDemandError(msg) || attempt === maxAttempts) break;
+      const backoffMs = 800 * Math.pow(2, attempt - 1);
+      await new Promise((resolve) => setTimeout(resolve, backoffMs));
     }
   }
   throw lastError;
+}
+
+function resolveDayOfWeek(raw: unknown, workingDays: string[]): string | null {
+  if (typeof raw === 'number' && Number.isInteger(raw)) {
+    if (raw >= 1 && raw <= workingDays.length) return workingDays[raw - 1];
+    return null;
+  }
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  if (workingDays.includes(trimmed)) return trimmed;
+
+  const lower = trimmed.toLowerCase();
+  const exactCi = workingDays.find((d) => d.toLowerCase() === lower);
+  if (exactCi) return exactCi;
+
+  const alpha = lower.replace(/[^a-z]/g, '');
+  if (alpha.length >= 2) {
+    const prefixMatch = workingDays.find((d) => d.toLowerCase().startsWith(alpha.slice(0, 3)));
+    if (prefixMatch) return prefixMatch;
+  }
+
+  const asNum = Number.parseInt(trimmed, 10);
+  if (Number.isInteger(asNum) && asNum >= 1 && asNum <= workingDays.length) {
+    return workingDays[asNum - 1];
+  }
+  return null;
+}
+
+function resolvePeriodNumber(
+  raw: unknown,
+  slotByPeriodNumber: Map<number, AiTimetableSlotInput>,
+  teachingSlots: AiTimetableSlotInput[],
+): AiTimetableSlotInput | null {
+  if (typeof raw === 'number' && Number.isFinite(raw)) {
+    const n = Math.round(raw);
+    const direct = slotByPeriodNumber.get(n);
+    if (direct) return direct;
+  }
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    const directNum = Number(trimmed);
+    if (Number.isFinite(directNum) && slotByPeriodNumber.has(Math.round(directNum))) {
+      return slotByPeriodNumber.get(Math.round(directNum)) || null;
+    }
+    const digitMatch = /(\d{1,2})/.exec(trimmed);
+    if (digitMatch) {
+      const parsed = Number.parseInt(digitMatch[1], 10);
+      if (slotByPeriodNumber.has(parsed)) {
+        return slotByPeriodNumber.get(parsed) || null;
+      }
+    }
+    const byLabel = teachingSlots.find((s) => s.label.toLowerCase() === trimmed.toLowerCase());
+    if (byLabel) return byLabel;
+  }
+  return null;
 }
 
 export async function generateAiTimetable(
@@ -154,11 +233,13 @@ export async function generateAiTimetable(
   const allTeachers = Array.isArray(payload.teachers)
     ? payload.teachers.filter((t) => t && t.id && t.name && t.status !== 'inactive').slice(0, 150)
     : [];
-  const allRooms = Array.isArray(payload.rooms) ? payload.rooms.slice(0, 100) : [];
+  const rawRooms = Array.isArray(payload.rooms) ? payload.rooms.slice(0, 100) : [];
+  const classroomOnly = rawRooms.filter((r) => !r.roomType || r.roomType === 'classroom');
+  const allRooms = classroomOnly.length > 0 ? classroomOnly : rawRooms;
   const rawSchedule = Array.isArray(payload.periodSchedule) ? payload.periodSchedule : [];
   const teachingSlots = rawSchedule
     .filter((s) => s && !s.isBreak && Number(s.periodNumber) >= 1 && Number(s.periodNumber) <= 12)
-    .sort((a, b) => a.periodNumber - b.periodNumber);
+    .sort((a, b) => Number(a.periodNumber) - Number(b.periodNumber));
   const busyOtherSlots = Array.isArray(payload.existingOtherClassPeriods)
     ? payload.existingOtherClassPeriods.slice(0, 400)
     : [];
@@ -190,11 +271,36 @@ export async function generateAiTimetable(
   const subjectMap = new Map(allSubjects.map((s) => [s.id, s]));
   const teacherMap = new Map(allTeachers.map((t) => [t.id, t]));
   const roomMap = new Map(allRooms.map((r) => [r.id, r]));
-  const slotByPeriodNumber = new Map(teachingSlots.map((s) => [s.periodNumber, s]));
+  const slotByPeriodNumber = new Map(teachingSlots.map((s) => [Number(s.periodNumber), s]));
 
-  const customInstructions = typeof payload.customInstructions === 'string'
-    ? payload.customInstructions.trim().slice(0, 500)
-    : '';
+  const resolveTargetClass = (rawClassId: unknown, rawClassName?: unknown): AiTimetableClassInput | null => {
+    const idStr = typeof rawClassId === 'string' ? rawClassId.trim() : '';
+    const nameStr = typeof rawClassName === 'string' ? rawClassName.trim() : '';
+
+    if (idStr && classMap.has(idStr)) return classMap.get(idStr) || null;
+
+    const candidates = [idStr, nameStr].filter(Boolean);
+    for (const candidate of candidates) {
+      const lower = candidate.toLowerCase();
+      const norm = normalizeKey(candidate);
+      const found = targetClasses.find(
+        (c) =>
+          c.id.toLowerCase() === lower ||
+          c.code.toLowerCase() === lower ||
+          c.name.toLowerCase() === lower ||
+          (norm.length > 0 && (normalizeKey(c.code) === norm || normalizeKey(c.name) === norm)),
+      );
+      if (found) return found;
+    }
+
+    if (targetClasses.length === 1) {
+      return targetClasses[0];
+    }
+    return null;
+  };
+
+  const customInstructions =
+    typeof payload.customInstructions === 'string' ? payload.customInstructions.trim().slice(0, 500) : '';
 
   const systemInstruction = [
     'You are an expert school academic timetable scheduler for SJ Academia One.',
@@ -203,17 +309,17 @@ export async function generateAiTimetable(
     '1. Never schedule breaks or periodNumber 0 — ONLY schedule the provided teaching period numbers (1..N). Breaks are added separately.',
     '2. Never assign the same teacher to two different classes on the same dayOfWeek and periodNumber (or overlapping with busyOtherClassPeriods).',
     '3. Never assign the same room to two different classes on the same dayOfWeek and periodNumber (or overlapping with busyOtherClassPeriods).',
-    '4. For each class, strongly prefer subjects whose classId matches that class and the teacherId already assigned to that subject. If a class has no assigned subjects, pick appropriate subjects from the provided subjects list and match with teachers whose subjects include that subject.',
+    '4. For each class, use the subjects whose classId matches that class and the teacherId already assigned to that subject. If a class has no dedicated subjects, pick appropriate subjects from the provided subjects list and match with teachers whose subjects include that subject.',
     '5. Distribute subjects evenly across the week, avoid scheduling the same subject in consecutive periods when possible, and balance daily teacher workload.',
-    '6. Always return exact IDs from the input JSON (or empty string "" if no matching room/subject/teacher ID exists). Never invent fake IDs.',
-    '7. Fill every working day and every teaching periodNumber for each target class.',
+    '6. Always copy the EXACT classId, subjectId, teacherId, roomId, dayOfWeek (exact full day name like "Monday"), and integer periodNumber from the input JSON. Never invent fake IDs.',
+    '7. Fill EVERY workingDay and EVERY teaching periodNumber for EVERY target class.',
   ].join('\n');
 
   const promptData = {
     schoolName: (payload.schoolName || 'School').slice(0, 120),
     workingDays,
     teachingPeriods: teachingSlots.map((s) => ({
-      periodNumber: s.periodNumber,
+      periodNumber: Number(s.periodNumber),
       label: s.label,
       startTime: s.startTime,
       endTime: s.endTime,
@@ -231,18 +337,21 @@ export async function generateAiTimetable(
       name: s.name,
       code: s.code,
       classId: s.classId,
+      className: s.className || '',
       teacherId: s.teacherId || '',
       teacherName: s.teacherName || '',
     })),
     teachers: allTeachers.map((t) => ({
       id: t.id,
       name: t.name,
+      staffId: t.staffId || '',
       subjects: Array.isArray(t.subjects) ? t.subjects : [],
       assignedClassIds: Array.isArray(t.assignedClassIds) ? t.assignedClassIds : [],
     })),
     rooms: allRooms.map((r) => ({
       id: r.id,
       name: r.name,
+      roomNumber: r.roomNumber || '',
       roomType: r.roomType || 'classroom',
     })),
     busyOtherClassPeriods: busyOtherSlots.map((b) => ({
@@ -252,65 +361,99 @@ export async function generateAiTimetable(
       teacherId: b.teacherId || '',
       roomId: b.roomId || '',
     })),
-    principalPreferences: customInstructions || 'Balanced distribution of subjects across morning and afternoon periods.',
+    principalPreferences:
+      customInstructions || 'Balanced distribution of subjects across morning and afternoon periods.',
+  };
+
+  const responseSchema = {
+    type: Type.OBJECT,
+    properties: {
+      summary: {
+        type: Type.STRING,
+        description: 'Brief 1-2 sentence explanation of how subjects and teachers were balanced.',
+      },
+      assignments: {
+        type: Type.ARRAY,
+        description: 'List of scheduled teaching periods covering every target class, working day, and teaching period.',
+        items: {
+          type: Type.OBJECT,
+          properties: {
+            classId: { type: Type.STRING },
+            className: { type: Type.STRING },
+            dayOfWeek: { type: Type.STRING },
+            periodNumber: { type: Type.INTEGER },
+            subjectId: { type: Type.STRING },
+            subjectName: { type: Type.STRING },
+            teacherId: { type: Type.STRING },
+            teacherName: { type: Type.STRING },
+            roomId: { type: Type.STRING },
+            roomName: { type: Type.STRING },
+          },
+          required: ['classId', 'dayOfWeek', 'periodNumber', 'subjectName'],
+        },
+      },
+    },
+    required: ['summary', 'assignments'],
   };
 
   let rawText = '';
-  try {
-    const response = await callWithRetry(() =>
-      ai.models.generateContent({
-        model: 'gemini-4-hydrogen',
-        contents: `Generate the weekly timetable JSON for this school data:\n${JSON.stringify(promptData)}`,
-        config: {
-          systemInstruction,
-          responseMimeType: 'application/json',
-          responseSchema: {
-            type: Type.OBJECT,
-            properties: {
-              summary: {
-                type: Type.STRING,
-                description: 'Brief 1-2 sentence explanation of how subjects and teachers were balanced.',
-              },
-              assignments: {
-                type: Type.ARRAY,
-                description: 'List of scheduled teaching periods.',
-                items: {
-                  type: Type.OBJECT,
-                  properties: {
-                    classId: { type: Type.STRING },
-                    dayOfWeek: { type: Type.STRING },
-                    periodNumber: { type: Type.INTEGER },
-                    subjectId: { type: Type.STRING },
-                    subjectName: { type: Type.STRING },
-                    teacherId: { type: Type.STRING },
-                    teacherName: { type: Type.STRING },
-                    roomId: { type: Type.STRING },
-                    roomName: { type: Type.STRING },
-                  },
-                  required: ['classId', 'dayOfWeek', 'periodNumber', 'subjectName'],
-                },
-              },
+  let lastModelError: unknown = null;
+
+  for (let i = 0; i < TIMETABLE_MODELS.length; i++) {
+    const modelName = TIMETABLE_MODELS[i];
+    try {
+      const response = await callWithRetry(
+        () =>
+          ai.models.generateContent({
+            model: modelName,
+            contents: `Generate the complete weekly timetable JSON for this school data:\n${JSON.stringify(promptData)}`,
+            config: {
+              systemInstruction,
+              thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+              responseMimeType: 'application/json',
+              responseSchema,
             },
-            required: ['summary', 'assignments'],
-          },
-        },
-      }),
-    );
-    rawText = (response.text ?? '').trim();
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    if (/API_KEY_INVALID|PERMISSION_DENIED|403|401|API key/i.test(msg)) {
-      throw new AiTimetableHttpError(
-        403,
-        'PERMISSION_DENIED',
-        'Gemini API key was rejected. Please verify your API key in Settings > Secrets.',
+          }),
+        i === 0 ? 3 : 2,
       );
+      const candidateText = (response.text ?? '').trim();
+      if (candidateText) {
+        rawText = candidateText;
+        lastModelError = null;
+        break;
+      }
+      lastModelError = new Error(`Model ${modelName} returned an empty response.`);
+    } catch (err) {
+      lastModelError = err;
+      const msg = err instanceof Error ? err.message : String(err);
+      if (/API_KEY_INVALID|PERMISSION_DENIED|403|401|API key/i.test(msg)) {
+        throw new AiTimetableHttpError(
+          403,
+          'PERMISSION_DENIED',
+          'Gemini API key was rejected. Please verify your API key in Settings > Secrets.',
+        );
+      }
+      if (/RESOURCE_EXHAUSTED|429|quota/i.test(msg)) {
+        throw new AiTimetableHttpError(
+          429,
+          'RESOURCE_EXHAUSTED',
+          'Gemini API quota limit reached. Please wait a moment or check your billing/quota in Settings > Secrets.',
+        );
+      }
+      const canFallback = isTransientHighDemandError(msg) || /NOT_FOUND|404/i.test(msg);
+      if (!canFallback || i === TIMETABLE_MODELS.length - 1) {
+        break;
+      }
     }
-    if (/RESOURCE_EXHAUSTED|429|quota/i.test(msg)) {
+  }
+
+  if (!rawText && lastModelError) {
+    const msg = lastModelError instanceof Error ? lastModelError.message : String(lastModelError);
+    if (/503|UNAVAILABLE|high demand|overloaded/i.test(msg)) {
       throw new AiTimetableHttpError(
-        429,
-        'RESOURCE_EXHAUSTED',
-        'Gemini API quota limit reached. Please wait a moment or check your billing/quota in Settings > Secrets.',
+        503,
+        'UNAVAILABLE',
+        'AI timetable service is experiencing temporary high demand. Please wait a few seconds and click Generate Timetable again.',
       );
     }
     if (/NOT_FOUND|404/i.test(msg)) {
@@ -323,18 +466,18 @@ export async function generateAiTimetable(
     throw new AiTimetableHttpError(
       502,
       'UPSTREAM_ERROR',
-      msg || 'Unable to generate timetable with AI right now. Please try again.',
+      'Unable to reach the AI timetable service right now. Please wait a moment and try again.',
     );
   }
 
   let parsed: { summary?: string; assignments?: Array<Record<string, unknown>> };
   try {
-    parsed = JSON.parse(rawText);
+    parsed = JSON.parse(extractJsonText(rawText));
   } catch {
     throw new AiTimetableHttpError(
       502,
       'INVALID_MODEL_RESPONSE',
-      'AI returned an unreadable response format. Please click Generate again.',
+      'AI returned an unreadable response format. Please click Generate Timetable again.',
     );
   }
 
@@ -343,7 +486,7 @@ export async function generateAiTimetable(
     throw new AiTimetableHttpError(
       502,
       'EMPTY_TIMETABLE',
-      'AI did not return any scheduled periods. Ensure subjects and teachers are assigned and try again.',
+      'AI did not return any scheduled periods. Ensure subjects and teachers are assigned and click Generate Timetable again.',
     );
   }
 
@@ -370,41 +513,59 @@ export async function generateAiTimetable(
   const normalizedPeriods: AiGeneratedPeriodItem[] = [];
 
   for (const item of rawAssignments) {
-    const classId = typeof item.classId === 'string' ? item.classId.trim() : '';
-    const cls = classMap.get(classId);
+    const cls = resolveTargetClass(item.classId, item.className);
     if (!cls) continue;
 
-    const dayOfWeek = typeof item.dayOfWeek === 'string' ? item.dayOfWeek.trim() : '';
-    if (!workingDays.includes(dayOfWeek)) continue;
+    const dayOfWeek = resolveDayOfWeek(item.dayOfWeek, workingDays);
+    if (!dayOfWeek) continue;
 
-    const periodNumber = Number(item.periodNumber);
-    const slotCfg = slotByPeriodNumber.get(periodNumber);
+    const slotCfg = resolvePeriodNumber(item.periodNumber, slotByPeriodNumber, teachingSlots);
     if (!slotCfg) continue;
 
+    const periodNumber = Number(slotCfg.periodNumber);
     const dedupeKey = `${cls.id}::${dayOfWeek}::${periodNumber}`;
     if (seenClassDayPeriod.has(dedupeKey)) continue;
     seenClassDayPeriod.add(dedupeKey);
 
-    // Resolve verified subject
     const rawSubId = typeof item.subjectId === 'string' ? item.subjectId.trim() : '';
     const rawSubName = typeof item.subjectName === 'string' ? item.subjectName.trim() : '';
+    const rawSubLower = rawSubName.toLowerCase();
     const matchedSub =
-      subjectMap.get(rawSubId) ||
+      (rawSubId ? subjectMap.get(rawSubId) : undefined) ||
+      (rawSubId
+        ? allSubjects.find(
+            (s) =>
+              s.id.toLowerCase() === rawSubId.toLowerCase() ||
+              (s.classId === cls.id && s.code.toLowerCase() === rawSubId.toLowerCase()),
+          )
+        : undefined) ||
       allSubjects.find(
-        (s) => s.classId === cls.id && s.name.toLowerCase() === rawSubName.toLowerCase(),
+        (s) =>
+          s.classId === cls.id &&
+          (s.name.toLowerCase() === rawSubLower || s.code.toLowerCase() === rawSubLower),
       ) ||
-      allSubjects.find((s) => s.name.toLowerCase() === rawSubName.toLowerCase());
+      allSubjects.find((s) => s.name.toLowerCase() === rawSubLower || s.code.toLowerCase() === rawSubLower);
 
     const subjectId = matchedSub?.id || '';
     const subjectName = (matchedSub?.name || rawSubName || 'General Study').slice(0, 100);
 
-    // Resolve verified teacher and guard against overlapping double-bookings
     const rawTchId = typeof item.teacherId === 'string' ? item.teacherId.trim() : '';
     const rawTchName = typeof item.teacherName === 'string' ? item.teacherName.trim() : '';
+    const rawTchLower = rawTchName.toLowerCase();
     let matchedTeacher =
-      teacherMap.get(rawTchId) ||
+      (rawTchId ? teacherMap.get(rawTchId) : undefined) ||
       (matchedSub?.teacherId ? teacherMap.get(matchedSub.teacherId) : undefined) ||
-      allTeachers.find((t) => t.name.toLowerCase() === rawTchName.toLowerCase());
+      (rawTchId
+        ? allTeachers.find(
+            (t) =>
+              t.id.toLowerCase() === rawTchId.toLowerCase() ||
+              (t.staffId && t.staffId.toLowerCase() === rawTchId.toLowerCase()),
+          )
+        : undefined) ||
+      (rawTchLower ? allTeachers.find((t) => t.name.toLowerCase() === rawTchLower) : undefined) ||
+      (matchedSub?.teacherName
+        ? allTeachers.find((t) => t.name.toLowerCase() === matchedSub.teacherName!.toLowerCase())
+        : undefined);
 
     const isTeacherBusy = (tid: string) =>
       usedTeacherSlots.some(
@@ -415,7 +576,6 @@ export async function generateAiTimetable(
       );
 
     if (matchedTeacher && isTeacherBusy(matchedTeacher.id)) {
-      // Try finding an available teacher who teaches the same subject
       const subLower = subjectName.toLowerCase();
       const altTeacher = allTeachers.find(
         (t) =>
@@ -427,7 +587,7 @@ export async function generateAiTimetable(
     }
 
     const teacherId = matchedTeacher?.id || '';
-    const teacherName = (matchedTeacher?.name || '').slice(0, 120);
+    const teacherName = (matchedTeacher?.name || matchedSub?.teacherName || rawTchName || '').slice(0, 120);
     if (teacherId) {
       usedTeacherSlots.push({
         dayOfWeek,
@@ -437,13 +597,18 @@ export async function generateAiTimetable(
       });
     }
 
-    // Resolve verified room and guard against room overlaps
     const rawRoomId = typeof item.roomId === 'string' ? item.roomId.trim() : '';
     const rawRoomName = typeof item.roomName === 'string' ? item.roomName.trim() : '';
     let matchedRoom =
-      roomMap.get(rawRoomId) ||
+      (rawRoomId ? roomMap.get(rawRoomId) : undefined) ||
       (cls.roomId ? roomMap.get(cls.roomId) : undefined) ||
-      allRooms.find((r) => r.name.toLowerCase() === rawRoomName.toLowerCase());
+      (rawRoomName
+        ? allRooms.find(
+            (r) =>
+              r.name.toLowerCase() === rawRoomName.toLowerCase() ||
+              (r.roomNumber && r.roomNumber.toLowerCase() === rawRoomName.toLowerCase()),
+          )
+        : undefined);
 
     const isRoomBusy = (rid: string) =>
       usedRoomSlots.some(
@@ -483,6 +648,14 @@ export async function generateAiTimetable(
       roomId,
       roomName,
     });
+  }
+
+  if (normalizedPeriods.length === 0) {
+    throw new AiTimetableHttpError(
+      502,
+      'NORMALIZATION_EMPTY',
+      'AI response did not match the configured classes or teaching period slots. Please click Generate Timetable again.',
+    );
   }
 
   normalizedPeriods.sort(

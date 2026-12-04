@@ -81,6 +81,7 @@ export interface School {
     teacherAttendanceEndTime?: string;
   };
   source?: 'public_application' | 'admin_manual' | 'demo_seed';
+  institutionCategory?: 'school' | 'institute';
   schoolType?: string;
   board?: string;
   logoDataUrl?: string;
@@ -527,6 +528,7 @@ export interface SchoolApplication {
   contactVerified?: boolean;
   schoolName: string;
   displayName?: string;
+  institutionCategory?: 'school' | 'institute';
   institutionType?: string;
   affiliationBoard?: string;
   mediumOfInstruction?: string;

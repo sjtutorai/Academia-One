@@ -239,6 +239,7 @@ export interface ProvisionSchoolParams {
   address: string;
   schoolEmail: string;
   schoolPhone?: string;
+  institutionCategory?: 'school' | 'institute';
   schoolType?: string;
   board?: string;
   logoDataUrl?: string;
@@ -380,6 +381,8 @@ export async function provisionSchoolTenant(params: ProvisionSchoolParams): Prom
       workingDays: ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'],
     },
     source: params.source,
+    institutionCategory:
+      params.institutionCategory || params.application?.institutionCategory || 'school',
     schoolType: (params.schoolType || '').slice(0, 64),
     board: (params.board || '').slice(0, 120),
     logoDataUrl: (params.logoDataUrl || '').slice(0, 200000),

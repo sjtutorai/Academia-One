@@ -689,6 +689,10 @@ function PrincipalCoordinatorsView({
     if (!canWrite) return;
     setSaving(true);
     try {
+      const assignedClassObjs = classes.filter((cl) => form.assignedClassIds.includes(cl.id));
+      const assignedClassesSummary =
+        assignedClassObjs.length > 0 ? formatGradeSummaryCompact(assignedClassObjs, classes).slice(0, 100) : '';
+
       if (editing) {
         await updateDoc(doc(db, 'users', editing.uid), {
           displayName: form.displayName.trim().slice(0, 120),
@@ -707,6 +711,22 @@ function PrincipalCoordinatorsView({
           coordinatorPermissions: form.perms,
           createdBy: actor.uid,
         }).catch(() => undefined);
+        if (editing.accessCode) {
+          await upsertMemberAccessCode({
+            code: editing.accessCode,
+            schoolId,
+            schoolCode,
+            schoolName,
+            role: 'coordinator',
+            memberName: form.displayName.trim(),
+            email: editing.email,
+            classId: form.assignedClassIds[0] || '',
+            className: assignedClassesSummary,
+            status: 'active',
+            linkedUid: editing.uid,
+            createdBy: actor.uid,
+          }).catch(() => undefined);
+        }
         await recordAuditLog({
           schoolId,
           actorUid: actor.uid,
@@ -769,6 +789,8 @@ function PrincipalCoordinatorsView({
           role: 'coordinator',
           memberName: form.displayName.trim(),
           email: cleanEmail,
+          classId: form.assignedClassIds[0] || '',
+          className: assignedClassesSummary,
           status: 'active',
           linkedUid: res.uid,
           createdBy: actor.uid,

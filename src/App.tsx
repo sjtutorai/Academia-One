@@ -146,9 +146,10 @@ export default function App() {
             <AuthProvider>
               <NotificationProvider>
               <Routes>
-                {/* Public Website, School Registration & Application Status Routes */}
+                {/* Public Website, School & Institute Registration & Application Status Routes */}
                 <Route path="/" element={<LandingPage />} />
-                <Route path="/register-school" element={<SchoolRegistrationPage />} />
+                <Route path="/register-school" element={<SchoolRegistrationPage defaultCategory="school" />} />
+                <Route path="/register-institute" element={<SchoolRegistrationPage defaultCategory="institute" />} />
                 <Route path="/application-status" element={<ApplicationStatusPage />} />
                 <Route path="/join-school" element={<JoinSchoolRouteGuard />} />
                 <Route path="/privacy" element={<PrivacyPolicyPage />} />

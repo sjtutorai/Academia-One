@@ -8,6 +8,7 @@ import {
   Copy,
   GraduationCap,
   KeyRound,
+  Lock,
   LogOut,
   RefreshCw,
   Search,
@@ -129,13 +130,16 @@ export default function JoinSchoolPage() {
       }
       if ((outcome.mode === 'role_code' || outcome.mode === 'named_member_code') && outcome.role && outcome.role !== 'principal') {
         setSelectedRole(outcome.role);
-        if (
-          outcome.role === 'coordinator' &&
-          outcome.assignedCoordinatorClasses &&
-          outcome.assignedCoordinatorClasses.length > 0
-        ) {
-          const grades = Array.from(new Set(outcome.assignedCoordinatorClasses.map((c) => c.gradeLevel)));
-          setClassOrDeptInfo(grades.join(', '));
+        if (outcome.role === 'coordinator') {
+          const namedSummary = outcome.memberCodeRecord?.className?.trim();
+          if (namedSummary) {
+            setClassOrDeptInfo(namedSummary);
+          } else if (outcome.assignedCoordinatorClasses && outcome.assignedCoordinatorClasses.length > 0) {
+            const grades = Array.from(new Set(outcome.assignedCoordinatorClasses.map((c) => c.gradeLevel)));
+            setClassOrDeptInfo(grades.join(', '));
+          } else {
+            setClassOrDeptInfo('Assigned by Principal (Locked to Permanent Code)');
+          }
         } else {
           setClassOrDeptInfo('');
         }
@@ -336,6 +340,21 @@ export default function JoinSchoolPage() {
         ? resolved.role
         : selectedRole;
 
+    const isPermanentCoordinatorCode =
+      effectiveRole === 'coordinator' &&
+      (resolved.mode === 'role_code' || resolved.mode === 'named_member_code');
+
+    const lockedCoordinatorClassesValue = isPermanentCoordinatorCode
+      ? resolved.memberCodeRecord?.className?.trim() ||
+        (resolved.assignedCoordinatorClasses && resolved.assignedCoordinatorClasses.length > 0
+          ? Array.from(new Set(resolved.assignedCoordinatorClasses.map((c) => c.gradeLevel))).join(', ')
+          : 'Assigned by Principal (Locked to Permanent Code)')
+      : '';
+
+    const finalRequestedClassInfo = (
+      isPermanentCoordinatorCode ? lockedCoordinatorClassesValue : classOrDeptInfo.trim()
+    ).slice(0, 120);
+
     setSubmitting(true);
     const reqId = generateId('jreq');
     const applicationNumber = generateApplicationNumber('JOIN');
@@ -361,7 +380,7 @@ export default function JoinSchoolPage() {
         requestedRole: effectiveRole,
         requestedClassId: resolved.assignedClass?.classId || '',
         requestedSection: resolved.assignedClass?.section || '',
-        requestedClassInfo: classOrDeptInfo.trim().slice(0, 120),
+        requestedClassInfo: finalRequestedClassInfo,
         note: note.trim().slice(0, 500),
         status: 'pending',
         approvalStage: 'principal_pending',
@@ -477,17 +496,17 @@ export default function JoinSchoolPage() {
           </Button>
         </div>
 
-        {/* School Registration Application Status Banner (for Principals awaiting Main Head approval) */}
+        {/* School/Institute Registration Application Status Banner (for Principals awaiting approval) */}
         {mySchoolApps.length > 0 && (
           <div className="bg-blue-50/80 border border-blue-200 rounded-xl p-5 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <p className="text-xs font-bold text-[#0F295C] uppercase tracking-wide">
-                  Your School Registration Application
+                  Your Institution Registration Application
                 </p>
                 <p className="text-xs text-slate-600 mt-0.5">
-                  Once the Main Head approves your school registration, click <strong>Activate Principal Portal</strong>{' '}
-                  below to open your Principal dashboard immediately.
+                  Once your registration is approved, click <strong>Activate Principal Portal</strong>{' '}
+                  below to open your dashboard immediately.
                 </p>
               </div>
               <Button variant="primary" size="sm" disabled={rechecking} onClick={handleRecheckEmail}>
@@ -988,19 +1007,55 @@ export default function JoinSchoolPage() {
                         />
                       </div>
                       <div className="sm:col-span-2">
-                        <label className="block text-xs font-semibold text-slate-700 mb-1">
-                          {effectiveStaffRole === 'teacher'
-                            ? 'Primary Subject(s) / Department'
-                            : 'Assigned Grade Levels / Wing'}
-                        </label>
-                        <input
-                          value={classOrDeptInfo}
-                          onChange={(e) => setClassOrDeptInfo(e.target.value)}
-                          placeholder={
-                            effectiveStaffRole === 'teacher' ? 'Enter subjects or department' : 'Enter assigned grades or wing'
-                          }
-                          className="w-full text-sm border border-slate-300 rounded-lg px-3.5 py-2.5 focus:outline-none focus:border-teal-600"
-                        />
+                        {effectiveStaffRole === 'coordinator' &&
+                        (resolved.mode === 'role_code' || resolved.mode === 'named_member_code') ? (
+                          <div>
+                            <div className="flex items-center justify-between gap-2 mb-1">
+                              <label className="block text-xs font-semibold text-slate-700">
+                                Assigned Classes / Grade Levels
+                              </label>
+                              <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-800 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-md">
+                                <Lock className="w-3 h-3" />
+                                Locked to Permanent Code ({resolved.canonicalCode})
+                              </span>
+                            </div>
+                            <input
+                              value={
+                                resolved.memberCodeRecord?.className?.trim() ||
+                                (resolved.assignedCoordinatorClasses && resolved.assignedCoordinatorClasses.length > 0
+                                  ? Array.from(
+                                      new Set(resolved.assignedCoordinatorClasses.map((c) => c.gradeLevel)),
+                                    ).join(', ')
+                                  : 'Assigned by Principal (Locked to Permanent Code)')
+                              }
+                              readOnly
+                              disabled
+                              aria-readonly="true"
+                              className="w-full text-sm border border-slate-200 rounded-lg px-3.5 py-2.5 bg-slate-100 text-slate-700 font-medium cursor-not-allowed select-none"
+                            />
+                            <p className="text-[11px] text-slate-500 mt-1">
+                              Assigned classes are permanently linked to your Coordinator access code and cannot be edited while submitting this request. Only the Principal can update class assignments.
+                            </p>
+                          </div>
+                        ) : (
+                          <>
+                            <label className="block text-xs font-semibold text-slate-700 mb-1">
+                              {effectiveStaffRole === 'teacher'
+                                ? 'Primary Subject(s) / Department'
+                                : 'Assigned Grade Levels / Wing'}
+                            </label>
+                            <input
+                              value={classOrDeptInfo}
+                              onChange={(e) => setClassOrDeptInfo(e.target.value)}
+                              placeholder={
+                                effectiveStaffRole === 'teacher'
+                                  ? 'Enter subjects or department'
+                                  : 'Enter assigned grades or wing'
+                              }
+                              className="w-full text-sm border border-slate-300 rounded-lg px-3.5 py-2.5 focus:outline-none focus:border-teal-600"
+                            />
+                          </>
+                        )}
                       </div>
                       <div className="sm:col-span-2">
                         <label className="block text-xs font-semibold text-slate-700 mb-1">
