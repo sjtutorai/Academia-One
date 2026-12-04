@@ -1,5 +1,5 @@
 import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
-import { doesTeacherMatchSubject } from '../src/lib/subjectMatching.js';
+import { doesTeacherMatchSubject } from '../src/lib/subjectMatching.ts';
 
 export interface AiTimetableSlotInput {
   periodNumber: number;
