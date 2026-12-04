@@ -290,6 +290,82 @@ export function formatRoleCodeRange(
 }
 
 /**
+ * Computes sequential school teacher access/staff codes (e.g. JSSAT001 -> JSSAT002 -> JSSAT003),
+ * matching existing code digit padding (minimum 3 digits for teacher codes so JSSAT001..JSSAT002 stay uniform).
+ */
+export function computeNextTeacherAccessCode(params: {
+  schoolCode: string;
+  existingTeachers?: Array<{ staffId?: string; accessCode?: string }>;
+  allocatedTeachers?: number;
+  extraUsedCodes?: Iterable<string>;
+  offset?: number;
+}): string {
+  const prefix = sanitizeSchoolPrefix(params.schoolCode || 'SCH') || 'SCH';
+  const used = new Set<string>();
+  let detectedWidth = 3;
+  const codePattern = new RegExp(`^${prefix}T(\\d+)$`, 'i');
+
+  const inspect = (raw?: string) => {
+    const clean = (raw || '').trim().toUpperCase();
+    if (!clean) return;
+    used.add(clean);
+    const m = codePattern.exec(clean);
+    if (m) {
+      detectedWidth = Math.max(detectedWidth, m[1].length);
+    }
+  };
+
+  for (const t of params.existingTeachers || []) {
+    inspect(t.staffId);
+    inspect(t.accessCode);
+  }
+  if (params.extraUsedCodes) {
+    for (const c of params.extraUsedCodes) {
+      inspect(c);
+    }
+  }
+
+  const width = Math.max(
+    detectedWidth,
+    String(Math.max(params.allocatedTeachers || 0, 100)).length,
+  );
+
+  let seq = 1;
+  let remainingOffset = Math.max(0, params.offset || 0);
+  while (seq < 100000) {
+    const candidate = `${prefix}T${String(seq).padStart(width, '0')}`;
+    if (!used.has(candidate)) {
+      if (remainingOffset === 0) {
+        return candidate;
+      }
+      remainingOffset -= 1;
+    }
+    seq += 1;
+  }
+  return `${prefix}T${String(seq).padStart(width, '0')}`;
+}
+
+/**
+ * Converts Excel serial date numbers (e.g. 46358) or raw date values into clean YYYY-MM-DD strings.
+ */
+export function formatSpreadsheetDate(raw: unknown): string {
+  const str = String(raw ?? '').trim();
+  if (!str) return '';
+  if (/^\d{4}-\d{2}-\d{2}$/.test(str)) return str;
+  if (/^\d{5}(\.\d+)?$/.test(str)) {
+    const serial = Number(str);
+    if (Number.isFinite(serial) && serial >= 20000 && serial <= 80000) {
+      const utcMs = Math.round((serial - 25569) * 86400 * 1000);
+      const d = new Date(utcMs);
+      if (!Number.isNaN(d.getTime())) {
+        return d.toISOString().slice(0, 10);
+      }
+    }
+  }
+  return str;
+}
+
+/**
  * Maps a student's 1-based sequence index to their assigned class & section
  * evenly across the school's configured classSections list.
  */

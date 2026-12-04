@@ -971,6 +971,18 @@ export function TeacherSubjectClassPicker({
           </div>
         )}
       </div>
+
+      {/* Direct Class & Section Picker so Principals can add/remove any classes directly on a teacher */}
+      <div className="pt-3 border-t border-slate-200">
+        <GradeDropdownClassPicker
+          classes={classes}
+          selectedClassIds={selectedClassIds}
+          onChange={onChangeClassIds}
+          label="Assigned Teaching Classes (Add / Remove Any Class & Section)"
+          helperText="Add different classes or sections directly for this teacher. The AI timetable uses both these assigned classes and Classes & Subjects."
+          disabled={disabled}
+        />
+      </div>
     </div>
   );
 }

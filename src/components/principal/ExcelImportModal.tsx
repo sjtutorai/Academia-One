@@ -9,7 +9,9 @@ import {
 } from 'lucide-react';
 import { db, generateId } from '../../lib/firebase';
 import { emailToKey } from '../../lib/schoolProvisioning';
+import { doesTeacherMatchSubject } from '../../lib/subjectMatching';
 import {
+  computeNextTeacherAccessCode,
   deriveClassSectionCode,
   formatMemberRoleCode,
   normalizeGradeLevel,
@@ -28,6 +30,7 @@ import type {
   SchoolClass,
   SchoolCodeClassSlot,
   StudentProfile,
+  Subject,
   TeacherProfile,
 } from '../../types/models';
 
@@ -37,6 +40,7 @@ interface ExcelImportModalProps {
   defaultTab?: ExcelImportKind;
   school: School;
   classes: SchoolClass[];
+  subjects?: Subject[];
   students: StudentProfile[];
   teachers: TeacherProfile[];
   actor: PlatformUser;
@@ -49,6 +53,7 @@ export function ExcelImportModal({
   defaultTab = 'students',
   school,
   classes,
+  subjects = [],
   students,
   teachers,
   actor,
@@ -92,6 +97,7 @@ export function ExcelImportModal({
         existingStudents: students,
         existingTeachers: teachers,
         schoolCode: school.code || 'SCH',
+        allocatedTeachers: school.allocatedTeachers,
       });
       setResult(parsed);
       if (parsed.totalRows === 0) {
@@ -344,47 +350,181 @@ export function ExcelImportModal({
       if (activeTab === 'teachers') {
         const validRows = result.teachers.filter((r) => r.errors.length === 0);
         const usedCodes = new Set<string>(
-          teachers.map((t) => (t.accessCode || '').trim().toUpperCase()).filter(Boolean),
+          teachers
+            .flatMap((t) => [t.staffId, t.accessCode || ''])
+            .map((c) => c.trim().toUpperCase())
+            .filter(Boolean),
         );
         const nextTotalTeachers = teachers.length + validRows.length;
         const nextAllocatedTeachers = Math.max(school.allocatedTeachers || 0, nextTotalTeachers, 20);
-        let seqCounter = teachers.length + 1;
+
+        const mergedByNormKey = new Map<string, SchoolClass>();
+        mergedClasses.forEach((c) => {
+          mergedByNormKey.set(
+            `${normalizeGradeLevel(c.gradeLevel).toLowerCase()}::${c.section.trim().toUpperCase()}`,
+            c,
+          );
+        });
+
+        // Pre-prepare teacher IDs, sequential school codes (e.g. JSSAT002), and assigned classes
+        const preparedTeachers = validRows.map((row) => {
+          const desiredCode = (row.staffId || '').trim().toUpperCase();
+          const useDesired =
+            Boolean(desiredCode) &&
+            !/^STF-\d+$/i.test(desiredCode) &&
+            !usedCodes.has(desiredCode);
+
+          const teacherCode = useDesired
+            ? desiredCode
+            : computeNextTeacherAccessCode({
+                schoolCode: schoolPrefix,
+                existingTeachers: teachers,
+                allocatedTeachers: nextAllocatedTeachers,
+                extraUsedCodes: usedCodes,
+              });
+          usedCodes.add(teacherCode);
+
+          const matchedCls = row.classTeacherOf
+            ? mergedClasses.find(
+                (c) =>
+                  c.code.toLowerCase() === row.classTeacherOf.trim().toLowerCase() ||
+                  c.name.toLowerCase() === row.classTeacherOf.trim().toLowerCase(),
+              )
+            : undefined;
+
+          const explicitClassSet = new Set<string>(row.assignedClassIds);
+          row.assignedClassNormKeys.forEach((nk) => {
+            const found = createdClassByNormKey.get(nk) || mergedByNormKey.get(nk);
+            if (found) explicitClassSet.add(found.id);
+          });
+          if (matchedCls) explicitClassSet.add(matchedCls.id);
+
+          const explicitClassIds = Array.from(explicitClassSet).filter((cid) =>
+            mergedClasses.some((c) => c.id === cid),
+          );
+
+          return {
+            row,
+            tchId: generateId('tch'),
+            teacherCode,
+            matchedCls,
+            explicitClassIds,
+            assignedSubjects: [] as Subject[],
+            subjectsToCreate: [] as Array<{
+              id: string;
+              name: string;
+              code: string;
+              classId: string;
+              className: string;
+            }>,
+          };
+        });
+
+        const unassignedSubjects = subjects.filter(
+          (s) => s.status !== 'archived' && !s.teacherId,
+        );
+        const claimedSubjectIds = new Set<string>();
+        const existingOrCreatedSubjectKeys = new Set<string>(
+          subjects
+            .filter((s) => s.status !== 'archived')
+            .map((s) => `${s.classId}::${s.name.trim().toLowerCase()}`),
+        );
+
+        // Pass 1: Link (or create when missing) matching subjects inside each teacher's explicitly provided Class & Section(s)
+        for (const pt of preparedTeachers) {
+          if (pt.explicitClassIds.length === 0 || pt.row.subjects.length === 0) continue;
+
+          for (const cid of pt.explicitClassIds) {
+            const clsObj = mergedClasses.find((c) => c.id === cid);
+            if (!clsObj) continue;
+
+            for (const sub of unassignedSubjects) {
+              if (claimedSubjectIds.has(sub.id)) continue;
+              if (sub.classId !== cid) continue;
+              if (doesTeacherMatchSubject(pt.row.subjects, sub.name, sub.code)) {
+                claimedSubjectIds.add(sub.id);
+                pt.assignedSubjects.push(sub);
+              }
+            }
+
+            // If this explicit class doesn't yet have a subject matching row.subjects, create it cleanly in Classes & Subjects
+            for (const rawSubName of pt.row.subjects) {
+              const cleanSubName = rawSubName.trim().slice(0, 100);
+              if (cleanSubName.length < 2) continue;
+              const alreadyInClass =
+                subjects.some(
+                  (s) =>
+                    s.status !== 'archived' &&
+                    s.classId === cid &&
+                    doesTeacherMatchSubject([cleanSubName], s.name, s.code),
+                ) ||
+                existingOrCreatedSubjectKeys.has(`${cid}::${cleanSubName.toLowerCase()}`);
+
+              if (!alreadyInClass) {
+                existingOrCreatedSubjectKeys.add(`${cid}::${cleanSubName.toLowerCase()}`);
+                const subCode = `${cleanSubName.replace(/[^A-Za-z]/g, '').slice(0, 4).toUpperCase() || 'SUB'}-${clsObj.code}`.slice(0, 24);
+                pt.subjectsToCreate.push({
+                  id: generateId('sub'),
+                  name: cleanSubName,
+                  code: subCode,
+                  classId: clsObj.id,
+                  className: clsObj.name,
+                });
+              }
+            }
+          }
+        }
+
+        // Pass 2: For teachers without explicit Class/Section columns, distribute remaining unassigned matching subjects evenly
+        const openScopeTeachers = preparedTeachers.filter(
+          (pt) => pt.explicitClassIds.length === 0 && pt.row.subjects.length > 0,
+        );
+        if (openScopeTeachers.length > 0) {
+          for (const sub of unassignedSubjects) {
+            if (claimedSubjectIds.has(sub.id)) continue;
+            const matchingCandidates = openScopeTeachers.filter((pt) =>
+              doesTeacherMatchSubject(pt.row.subjects, sub.name, sub.code),
+            );
+            if (matchingCandidates.length === 0) continue;
+            matchingCandidates.sort(
+              (a, b) =>
+                a.assignedSubjects.length +
+                a.subjectsToCreate.length -
+                (b.assignedSubjects.length + b.subjectsToCreate.length),
+            );
+            const chosen = matchingCandidates[0];
+            claimedSubjectIds.add(sub.id);
+            chosen.assignedSubjects.push(sub);
+          }
+        }
 
         const CHUNK = 80;
-        for (let i = 0; i < validRows.length; i += CHUNK) {
-          const slice = validRows.slice(i, i + CHUNK);
+        for (let i = 0; i < preparedTeachers.length; i += CHUNK) {
+          const slice = preparedTeachers.slice(i, i + CHUNK);
           const batch = writeBatch(db);
 
-          slice.forEach((row) => {
-            let teacherCode = formatMemberRoleCode(schoolPrefix, 'teacher', seqCounter, nextAllocatedTeachers);
-            while (usedCodes.has(teacherCode)) {
-              seqCounter += 1;
-              teacherCode = formatMemberRoleCode(schoolPrefix, 'teacher', seqCounter, Math.max(seqCounter, nextAllocatedTeachers));
-            }
-            usedCodes.add(teacherCode);
-            seqCounter += 1;
+          slice.forEach(({ row, tchId, teacherCode, matchedCls, explicitClassIds, assignedSubjects, subjectsToCreate }) => {
+            const assignedClassIds = Array.from(
+              new Set([
+                ...(matchedCls ? [matchedCls.id] : []),
+                ...explicitClassIds,
+                ...assignedSubjects.map((s) => s.classId),
+                ...subjectsToCreate.map((s) => s.classId),
+              ]),
+            );
 
-            const matchedCls = row.classTeacherOf
-              ? mergedClasses.find(
-                  (c) =>
-                    c.code.toLowerCase() === row.classTeacherOf.trim().toLowerCase() ||
-                    c.name.toLowerCase() === row.classTeacherOf.trim().toLowerCase(),
-                )
-              : undefined;
-
-            const tchId = generateId('tch');
             batch.set(doc(db, 'teachers', tchId), {
               id: tchId,
               schoolId: school.id,
               userId: '',
-              staffId: row.staffId,
+              staffId: teacherCode,
               name: row.name,
               email: row.email,
               phone: row.phone,
               subjects: row.subjects,
               qualifications: row.qualifications,
               joiningDate: row.joiningDate,
-              assignedClassIds: matchedCls ? [matchedCls.id] : [],
+              assignedClassIds,
               classTeacherOfClassId: matchedCls?.id || '',
               accessCode: teacherCode,
               status: 'active',
@@ -429,7 +569,7 @@ export function ExcelImportModal({
                 linkedProfileId: tchId,
                 classId: matchedCls?.id || '',
                 section: matchedCls?.section || '',
-                assignedClassIds: matchedCls ? [matchedCls.id] : [],
+                assignedClassIds,
                 status: 'active',
                 createdBy: actor.uid,
                 createdAt: now,
@@ -449,6 +589,55 @@ export function ExcelImportModal({
           await batch.commit();
         }
 
+        // Batch-commit subject assignments linked or created from Teachers Excel
+        const subjectUpdates = preparedTeachers.flatMap((pt) =>
+          pt.assignedSubjects.map((sub) => ({
+            subId: sub.id,
+            teacherId: pt.tchId,
+            teacherName: pt.row.name,
+          })),
+        );
+        const subjectCreations = preparedTeachers.flatMap((pt) =>
+          pt.subjectsToCreate.map((sub) => ({
+            ...sub,
+            teacherId: pt.tchId,
+            teacherName: pt.row.name,
+          })),
+        );
+
+        const SUB_CHUNK = 350;
+        for (let i = 0; i < subjectUpdates.length; i += SUB_CHUNK) {
+          const subBatch = writeBatch(db);
+          subjectUpdates.slice(i, i + SUB_CHUNK).forEach((item) => {
+            subBatch.update(doc(db, 'subjects', item.subId), {
+              teacherId: item.teacherId,
+              teacherName: item.teacherName,
+              updatedAt: now,
+            });
+          });
+          await subBatch.commit();
+        }
+        for (let i = 0; i < subjectCreations.length; i += SUB_CHUNK) {
+          const createBatch = writeBatch(db);
+          subjectCreations.slice(i, i + SUB_CHUNK).forEach((item) => {
+            createBatch.set(doc(db, 'subjects', item.id), {
+              id: item.id,
+              schoolId: school.id,
+              name: item.name,
+              code: item.code,
+              classId: item.classId,
+              className: item.className,
+              teacherId: item.teacherId,
+              teacherName: item.teacherName,
+              status: 'active',
+              createdBy: actor.uid,
+              createdAt: now,
+              updatedAt: now,
+            });
+          });
+          await createBatch.commit();
+        }
+
         await updateDoc(doc(db, 'schools', school.id), {
           teacherCount: nextTotalTeachers,
           allocatedTeachers: nextAllocatedTeachers,
@@ -460,7 +649,15 @@ export function ExcelImportModal({
           updatedAt: serverTimestamp(),
         }).catch(() => undefined);
 
-        pushToast('success', `Imported ${validRows.length} teacher${validRows.length === 1 ? '' : 's'} with named access codes.`);
+        const totalLinkedSubs = subjectUpdates.length + subjectCreations.length;
+        pushToast(
+          'success',
+          `Imported ${validRows.length} teacher${validRows.length === 1 ? '' : 's'} with sequential codes${
+            totalLinkedSubs > 0
+              ? ` and linked ${totalLinkedSubs} class subject${totalLinkedSubs === 1 ? '' : 's'}`
+              : ''
+          }${createdClasses.length > 0 ? ` (${createdClasses.length} new class section(s) created)` : ''}.`,
+        );
         onClose();
       }
     } catch (err) {
@@ -517,7 +714,7 @@ export function ExcelImportModal({
             )}
             {activeTab === 'teachers' && (
               <p>
-                Columns: Teacher Name, Email, Staff ID, Phone, Subjects, Qualifications, Joining Date, Class Teacher Of.
+                Columns: Staff ID (sequential e.g. {computeNextTeacherAccessCode({ schoolCode: school.code || 'SCH', existingTeachers: teachers, allocatedTeachers: school.allocatedTeachers })}), Teacher Name, Email, Phone, Subjects, Class, Section (e.g. A or A, B), Qualifications, Joining Date, Class Teacher Of.
               </p>
             )}
             {activeTab === 'classes' && (
@@ -530,7 +727,15 @@ export function ExcelImportModal({
             type="button"
             variant="secondary"
             size="sm"
-            onClick={() => downloadPrincipalExcelTemplate(activeTab, classes[0]?.code || 'C1A')}
+            onClick={() =>
+              downloadPrincipalExcelTemplate(activeTab, {
+                sampleClassCode: classes[0]?.code || 'C1A',
+                schoolCode: school.code || 'SCH',
+                existingClasses: classes,
+                existingTeachers: teachers,
+                allocatedTeachers: school.allocatedTeachers,
+              })
+            }
           >
             <Download className="w-3.5 h-3.5" />
             Download Excel Template
@@ -584,7 +789,7 @@ export function ExcelImportModal({
                   </span>
                 )}
               </div>
-              {activeTab === 'students' && result.classesToCreate.length > 0 && (
+              {(activeTab === 'students' || activeTab === 'teachers') && result.classesToCreate.length > 0 && (
                 <span className="text-[11px] font-medium text-teal-800 bg-teal-50 border border-teal-200 px-2.5 py-1 rounded-lg">
                   Auto-creating {result.classesToCreate.length} new class section{result.classesToCreate.length === 1 ? '' : 's'}
                 </span>
@@ -614,26 +819,48 @@ export function ExcelImportModal({
                 ))}
 
               {activeTab === 'teachers' &&
-                result.teachers.map((r) => (
-                  <div key={r.rowNumber} className="px-3.5 py-2.5 flex items-start justify-between gap-3">
-                    <div className="min-w-0">
-                      <p className="font-semibold text-slate-900">
-                        Row {r.rowNumber}: {r.name || '(Missing Name)'}
-                        <span className="font-normal text-slate-500">
-                          {' '}· {r.staffId} · {r.email}
-                          {r.classTeacherOf ? ` · Class Teacher: ${r.classTeacherOf}` : ''}
-                        </span>
-                      </p>
-                      {r.errors.length > 0 && (
-                        <p className="text-red-600 mt-0.5 flex items-center gap-1">
-                          <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-                          {r.errors.join(' · ')}
+                result.teachers.map((r) => {
+                  const matchingOpenSubjects =
+                    r.subjects.length > 0
+                      ? subjects.filter(
+                          (s) =>
+                            s.status !== 'archived' &&
+                            !s.teacherId &&
+                            (r.assignedClassIds.length === 0 || r.assignedClassIds.includes(s.classId)) &&
+                            doesTeacherMatchSubject(r.subjects, s.name, s.code),
+                        )
+                      : [];
+                  return (
+                    <div key={r.rowNumber} className="px-3.5 py-2.5 flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="font-semibold text-slate-900">
+                          Row {r.rowNumber}: {r.name || '(Missing Name)'}
+                          <span className="font-normal text-slate-500">
+                            {' '}· <span className="font-mono text-[#0F295C] font-semibold">{r.staffId}</span> · {r.email}
+                            {r.subjects.length > 0 ? ` · Subject: ${r.subjects.join(', ')}` : ''}
+                            {r.assignedClassLabels.length > 0
+                              ? ` · Classes: ${r.assignedClassLabels.join(', ')}`
+                              : ''}
+                            {r.classTeacherOf ? ` · Class Teacher: ${r.classTeacherOf}` : ''}
+                          </span>
                         </p>
-                      )}
+                        {matchingOpenSubjects.length > 0 && r.errors.length === 0 && (
+                          <p className="text-[11px] text-teal-700 mt-0.5">
+                            Links {matchingOpenSubjects.length} matching class subject slot
+                            {matchingOpenSubjects.length === 1 ? '' : 's'} in Classes &amp; Subjects
+                          </p>
+                        )}
+                        {r.errors.length > 0 && (
+                          <p className="text-red-600 mt-0.5 flex items-center gap-1">
+                            <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                            {r.errors.join(' · ')}
+                          </p>
+                        )}
+                      </div>
+                      {r.errors.length === 0 && <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />}
                     </div>
-                    {r.errors.length === 0 && <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />}
-                  </div>
-                ))}
+                  );
+                })}
 
               {activeTab === 'classes' &&
                 result.classes.map((r, idx) => (

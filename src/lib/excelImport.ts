@@ -1,7 +1,9 @@
 import * as XLSX from 'xlsx';
 import {
+  computeNextTeacherAccessCode,
   deriveClassSectionCode,
   expandSectionRange,
+  formatSpreadsheetDate,
   normalizeGradeLevel,
   sanitizePhoneDigits,
   sortClassesInOrder,
@@ -54,6 +56,9 @@ export interface ParsedTeacherExcelRow {
   qualifications: string;
   joiningDate: string;
   classTeacherOf: string;
+  assignedClassIds: string[];
+  assignedClassLabels: string[];
+  assignedClassNormKeys: string[];
   errors: string[];
 }
 
@@ -149,10 +154,26 @@ function parseCombinedClassAndSection(
   };
 }
 
+export interface PrincipalTemplateOptions {
+  sampleClassCode?: string;
+  schoolCode?: string;
+  existingClasses?: SchoolClass[];
+  existingTeachers?: TeacherProfile[];
+  allocatedTeachers?: number;
+}
+
 /**
  * Generates and downloads a formatted Excel (.xlsx) template for Principals.
  */
-export function downloadPrincipalExcelTemplate(kind: ExcelImportKind, sampleClassCode = 'C1A'): void {
+export function downloadPrincipalExcelTemplate(
+  kind: ExcelImportKind,
+  sampleClassCodeOrOptions: string | PrincipalTemplateOptions = 'C1A',
+): void {
+  const opts: PrincipalTemplateOptions =
+    typeof sampleClassCodeOrOptions === 'string'
+      ? { sampleClassCode: sampleClassCodeOrOptions }
+      : sampleClassCodeOrOptions;
+  const sampleClassCode = opts.sampleClassCode || opts.existingClasses?.[0]?.code || 'C1A';
   const wb = XLSX.utils.book_new();
 
   if (kind === 'students') {
@@ -201,35 +222,59 @@ export function downloadPrincipalExcelTemplate(kind: ExcelImportKind, sampleClas
   }
 
   if (kind === 'teachers') {
+    const orderedExisting = sortClassesInOrder(opts.existingClasses || []);
+    const firstCls = orderedExisting[0];
+    const secondCls = orderedExisting[1] || orderedExisting[0];
+    const schoolPrefix = opts.schoolCode || 'SCH';
+    const firstCode = computeNextTeacherAccessCode({
+      schoolCode: schoolPrefix,
+      existingTeachers: opts.existingTeachers,
+      allocatedTeachers: opts.allocatedTeachers,
+      offset: 0,
+    });
+    const secondCode = computeNextTeacherAccessCode({
+      schoolCode: schoolPrefix,
+      existingTeachers: opts.existingTeachers,
+      allocatedTeachers: opts.allocatedTeachers,
+      offset: 1,
+    });
+    const todayIso = new Date().toISOString().slice(0, 10);
+
     const rows = [
       {
+        'Staff ID': firstCode,
         'Teacher Name': 'Kavita Nair',
         Email: 'kavita.nair@school.edu',
-        'Staff ID': 'STF-101',
         Phone: '9876543220',
-        Subjects: 'Mathematics, Science',
+        Subjects: 'Mathematics',
+        Class: firstCls?.gradeLevel || 'Class 1',
+        Section: firstCls?.section || 'A',
         Qualifications: 'M.Sc., B.Ed.',
-        'Joining Date': new Date().toISOString().slice(0, 10),
-        'Class Teacher Of': sampleClassCode,
+        'Joining Date': todayIso,
+        'Class Teacher Of': firstCls?.code || sampleClassCode,
       },
       {
+        'Staff ID': secondCode,
         'Teacher Name': 'Suresh Kulkarni',
         Email: 'suresh.kulkarni@school.edu',
-        'Staff ID': 'STF-102',
         Phone: '9876543221',
-        Subjects: 'English, Social Studies',
+        Subjects: 'Science',
+        Class: secondCls?.gradeLevel || 'Class 1',
+        Section: secondCls && secondCls.section !== firstCls?.section ? secondCls.section : 'A, B',
         Qualifications: 'M.A., B.Ed.',
-        'Joining Date': new Date().toISOString().slice(0, 10),
-        'Class Teacher Of': 'C1B',
+        'Joining Date': todayIso,
+        'Class Teacher Of': secondCls?.code || 'C1B',
       },
     ];
     const ws = XLSX.utils.json_to_sheet(rows);
     ws['!cols'] = [
+      { wch: 14 },
       { wch: 24 },
       { wch: 26 },
-      { wch: 12 },
       { wch: 15 },
-      { wch: 26 },
+      { wch: 24 },
+      { wch: 16 },
+      { wch: 12 },
       { wch: 18 },
       { wch: 14 },
       { wch: 18 },
@@ -262,6 +307,7 @@ export async function parseExcelFileForImport(
     existingStudents: StudentProfile[];
     existingTeachers: TeacherProfile[];
     schoolCode: string;
+    allocatedTeachers?: number;
   },
 ): Promise<ExcelParseResult> {
   const buffer = await file.arrayBuffer();
@@ -419,6 +465,23 @@ export async function parseExcelFileForImport(
   if (kind === 'teachers') {
     const existingEmailSet = new Set(context.existingTeachers.map((t) => t.email.trim().toLowerCase()));
     const seenEmails = new Set<string>();
+    const usedTeacherCodes = new Set<string>(
+      context.existingTeachers
+        .flatMap((t) => [t.staffId, t.accessCode || ''])
+        .map((c) => c.trim().toUpperCase())
+        .filter(Boolean),
+    );
+
+    const expandSectionTokens = (rawSec: string): string[] => {
+      const cleaned = rawSec.trim();
+      if (!cleaned) return [];
+      const rangeMatch = /^([A-Za-z])\s*[-–]\s*([A-Za-z])$/.exec(cleaned);
+      if (rangeMatch) return expandSectionRange(rangeMatch[1], rangeMatch[2]);
+      return cleaned
+        .split(/[,;|]/)
+        .map((s) => s.replace(/^sec\.?\s*/i, '').replace(/^section\s*/i, '').trim().toUpperCase())
+        .filter(Boolean);
+    };
 
     const parsedTeachers: ParsedTeacherExcelRow[] = normalizedRows.map((row, idx) => {
       const errors: string[] = [];
@@ -426,20 +489,155 @@ export async function parseExcelFileForImport(
 
       const name = getField(row, ['teachername', 'fullname', 'name', 'faculty', 'staffname']);
       let email = getField(row, ['email', 'teacheremail', 'emailaddress', 'mail']).toLowerCase();
-      const staffId =
-        getField(row, ['staffid', 'employeeid', 'empid', 'teacherid', 'id']) ||
-        `STF-${String(context.existingTeachers.length + idx + 101)}`;
+      const rawStaffId = getField(row, [
+        'staffid',
+        'teachercode',
+        'accesscode',
+        'code',
+        'employeeid',
+        'empid',
+        'teacherid',
+        'id',
+      ]).toUpperCase();
+
+      // Use provided sequential school code if present (and not legacy STF-xxx placeholder),
+      // otherwise generate sequential school teacher code (e.g. JSSAT002, JSSAT003)
+      let staffId = rawStaffId;
+      if (!staffId || /^STF-\d+$/i.test(staffId) || usedTeacherCodes.has(staffId)) {
+        staffId = computeNextTeacherAccessCode({
+          schoolCode: context.schoolCode,
+          existingTeachers: context.existingTeachers,
+          allocatedTeachers: context.allocatedTeachers,
+          extraUsedCodes: usedTeacherCodes,
+        });
+      }
+      usedTeacherCodes.add(staffId);
+
       const phone = sanitizePhoneDigits(getField(row, ['phone', 'mobile', 'contact', 'phonenumber']));
-      const subjectsRaw = getField(row, ['subjects', 'subject', 'department', 'specialization']);
+      const subjectsRaw = getField(row, [
+        'subjects',
+        'subject',
+        'mainsubject',
+        'subjecttaught',
+        'subjectstaught',
+        'teachingsubject',
+        'teachingsubjects',
+        'department',
+        'specialization',
+      ]);
       const subjects = subjectsRaw
         .split(/[,;|]/)
         .map((s) => s.trim())
         .filter(Boolean)
         .slice(0, 20);
       const qualifications = getField(row, ['qualifications', 'qualification', 'degree', 'education']);
+      const rawJoiningDate = getField(row, ['joiningdate', 'joindate', 'dateofjoining']);
       const joiningDate =
-        getField(row, ['joiningdate', 'joindate', 'dateofjoining']) || new Date().toISOString().slice(0, 10);
-      const classTeacherOf = getField(row, ['classteacherof', 'assignedclass', 'classcode', 'class', 'homeroomclass']);
+        formatSpreadsheetDate(rawJoiningDate) || new Date().toISOString().slice(0, 10);
+      const classTeacherOf = getField(row, ['classteacherof', 'classteacher', 'homeroomclass']);
+      const rawClassCol = getField(row, [
+        'class',
+        'classes',
+        'assignedclass',
+        'assignedclasses',
+        'grade',
+        'gradelevel',
+        'standard',
+        'std',
+      ]);
+      const rawSectionCol = getField(row, ['section', 'sections', 'sec', 'division', 'div']);
+
+      // Resolve assigned Class & Section specs from Class / Section columns (and Class Teacher Of)
+      const assignedClassIdsSet = new Set<string>();
+      const assignedClassLabelsSet = new Set<string>();
+      const assignedNormKeysSet = new Set<string>();
+
+      const addResolvedClassOrDraft = (gradeLevel: string, section: string) => {
+        const normGrade = normalizeGradeLevel(gradeLevel) || gradeLevel.trim();
+        const cleanSec = section.trim().toUpperCase() || 'A';
+        if (!normGrade) return;
+        const normKey = `${normGrade.toLowerCase()}::${cleanSec}`;
+        assignedNormKeysSet.add(normKey);
+        const existing = classByGradeSec.get(normKey);
+        if (existing) {
+          assignedClassIdsSet.add(existing.id);
+          assignedClassLabelsSet.add(`${existing.name} (${existing.code})`);
+        } else {
+          const code = deriveClassSectionCode(normGrade, cleanSec);
+          const className = `${normGrade} - Section ${cleanSec}`;
+          assignedClassLabelsSet.add(`${className} (${code})`);
+          if (!classesToCreateMap.has(normKey)) {
+            classesToCreateMap.set(normKey, {
+              gradeLevel: normGrade,
+              section: cleanSec,
+              name: className,
+              code,
+            });
+          }
+        }
+      };
+
+      const explicitSections = expandSectionTokens(rawSectionCol);
+
+      if (rawClassCol) {
+        const classTokens = rawClassCol
+          .split(/[,;|]/)
+          .map((t) => t.trim())
+          .filter(Boolean);
+
+        for (const token of classTokens) {
+          const byCode = classByCode.get(token.toUpperCase());
+          if (byCode && explicitSections.length === 0) {
+            assignedClassIdsSet.add(byCode.id);
+            assignedClassLabelsSet.add(`${byCode.name} (${byCode.code})`);
+            assignedNormKeysSet.add(`${normalizeGradeLevel(byCode.gradeLevel).toLowerCase()}::${byCode.section.toUpperCase()}`);
+            continue;
+          }
+
+          const hasCombinedSeparator = /[-–/|]/.test(token) || /^[CG]?\d{1,2}[A-Za-z]$/i.test(token);
+          if (hasCombinedSeparator && explicitSections.length === 0) {
+            const parsed = parseCombinedClassAndSection(token, '');
+            if (parsed.gradeLevel) {
+              addResolvedClassOrDraft(parsed.gradeLevel, parsed.section);
+              continue;
+            }
+          }
+
+          const normGrade = normalizeGradeLevel(token) || token;
+          if (explicitSections.length > 0) {
+            for (const sec of explicitSections) {
+              addResolvedClassOrDraft(normGrade, sec);
+            }
+          } else {
+            const gradeMatches = context.existingClasses.filter(
+              (c) => normalizeGradeLevel(c.gradeLevel).toLowerCase() === normGrade.toLowerCase(),
+            );
+            if (gradeMatches.length > 0) {
+              for (const gm of gradeMatches) {
+                assignedClassIdsSet.add(gm.id);
+                assignedClassLabelsSet.add(`${gm.name} (${gm.code})`);
+                assignedNormKeysSet.add(`${normGrade.toLowerCase()}::${gm.section.toUpperCase()}`);
+              }
+            } else {
+              addResolvedClassOrDraft(normGrade, 'A');
+            }
+          }
+        }
+      }
+
+      if (classTeacherOf) {
+        const ctClean = classTeacherOf.trim();
+        const ctByCodeOrName =
+          classByCode.get(ctClean.toUpperCase()) ||
+          context.existingClasses.find((c) => c.name.trim().toLowerCase() === ctClean.toLowerCase());
+        if (ctByCodeOrName) {
+          assignedClassIdsSet.add(ctByCodeOrName.id);
+          assignedClassLabelsSet.add(`${ctByCodeOrName.name} (${ctByCodeOrName.code})`);
+          assignedNormKeysSet.add(
+            `${normalizeGradeLevel(ctByCodeOrName.gradeLevel).toLowerCase()}::${ctByCodeOrName.section.toUpperCase()}`,
+          );
+        }
+      }
 
       if (name.length < 2) {
         errors.push('Teacher Name is required (min 2 characters)');
@@ -479,6 +677,9 @@ export async function parseExcelFileForImport(
         qualifications: qualifications.slice(0, 160),
         joiningDate: joiningDate.slice(0, 32),
         classTeacherOf,
+        assignedClassIds: Array.from(assignedClassIdsSet),
+        assignedClassLabels: Array.from(assignedClassLabelsSet),
+        assignedClassNormKeys: Array.from(assignedNormKeysSet),
         errors,
       };
     });
@@ -489,7 +690,7 @@ export async function parseExcelFileForImport(
       students: [],
       teachers: parsedTeachers,
       classes: [],
-      classesToCreate: [],
+      classesToCreate: sortClassesInOrder(Array.from(classesToCreateMap.values())),
     };
   }
 

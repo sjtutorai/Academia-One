@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { collection, deleteDoc, doc, onSnapshot, query, setDoc, updateDoc, where, serverTimestamp } from 'firebase/firestore';
+import { collection, deleteDoc, doc, onSnapshot, query, setDoc, updateDoc, where, writeBatch, serverTimestamp } from 'firebase/firestore';
 import {
   Plus,
   Download,
@@ -47,6 +47,7 @@ import {
   sortClassesInOrder,
   type StudentFourCodePack,
 } from '../../lib/schoolCodes';
+import { doesTeacherMatchSubject, partitionTeachersForSubject } from '../../lib/subjectMatching';
 import {
   Button,
   EmptyState,
@@ -1660,7 +1661,9 @@ export function PrincipalClassesSubjectsView({
   const [quickSubName, setQuickSubName] = useState('');
   const [quickSubCode, setQuickSubCode] = useState('');
   const [quickSubTeacherId, setQuickSubTeacherId] = useState('');
+  const [quickSubTeacherTouched, setQuickSubTeacherTouched] = useState(false);
   const [addingQuickSub, setAddingQuickSub] = useState(false);
+  const [autoAssigningSubjects, setAutoAssigningSubjects] = useState(false);
 
   const orderedClasses = useMemo(() => sortClassesInOrder(classes), [classes]);
   const gradeGroups = useMemo(() => groupClassesByGrade(classes), [classes]);
@@ -1726,11 +1729,198 @@ export function PrincipalClassesSubjectsView({
     );
   }, [detailClass, teachers]);
 
-  const syncTeacherForSubject = async (teacherId: string, classId: string, subjectName: string) => {
+  const pickBestTeacherForSubject = (
+    subjectName: string,
+    subjectCode?: string,
+    preferredClassId?: string,
+  ): string => {
+    const clean = subjectName.trim();
+    if (clean.length < 2) return '';
+    const { matching } = partitionTeachersForSubject(teachers, clean, subjectCode);
+    if (matching.length === 0) return '';
+    if (preferredClassId) {
+      const assignedToClass = matching.find(
+        (t) =>
+          (t.assignedClassIds || []).includes(preferredClassId) ||
+          t.classTeacherOfClassId === preferredClassId,
+      );
+      if (assignedToClass) return assignedToClass.id;
+    }
+    return matching[0].id;
+  };
+
+  const renderSubjectTeacherOptions = (
+    subjectName: string,
+    subjectCode: string | undefined,
+    currentTeacherId: string,
+    emptyLabel = 'Unassigned',
+  ) => {
+    const { matching, others, hasSubjectFilter } = partitionTeachersForSubject(
+      teachers,
+      subjectName,
+      subjectCode,
+      currentTeacherId,
+    );
+    const currentFallback =
+      currentTeacherId && !matching.some((t) => t.id === currentTeacherId)
+        ? teachers.find((t) => t.id === currentTeacherId)
+        : undefined;
+
+    if (!hasSubjectFilter || matching.length === 0) {
+      const list = matching.length > 0 ? matching : others;
+      return (
+        <>
+          <option value="">{emptyLabel}</option>
+          {list.map((t) => (
+            <option key={t.id} value={t.id}>
+              {t.name} ({t.accessCode || t.staffId})
+            </option>
+          ))}
+          {currentFallback && (
+            <option value={currentFallback.id}>
+              {currentFallback.name} ({currentFallback.accessCode || currentFallback.staffId})
+            </option>
+          )}
+        </>
+      );
+    }
+
+    return (
+      <>
+        <option value="">{emptyLabel}</option>
+        {matching.map((t) => (
+          <option key={t.id} value={t.id}>
+            {t.name} ({t.accessCode || t.staffId})
+          </option>
+        ))}
+        {currentFallback && (
+          <option value={currentFallback.id}>
+            {currentFallback.name} ({currentFallback.accessCode || currentFallback.staffId}) — Current
+          </option>
+        )}
+      </>
+    );
+  };
+
+  const unassignedMatchableSubjectsCount = useMemo(
+    () =>
+      subjects.filter(
+        (s) =>
+          s.status !== 'archived' &&
+          !s.teacherId &&
+          teachers.some(
+            (t) => t.status !== 'inactive' && doesTeacherMatchSubject(t.subjects, s.name, s.code),
+          ),
+      ).length,
+    [subjects, teachers],
+  );
+
+  const handleAutoAssignSubjectsByTeacher = async () => {
+    if (!canWrite || autoAssigningSubjects) return;
+    const activeTeachers = teachers.filter((t) => t.status !== 'inactive');
+    const openSubjects = subjects.filter((s) => s.status !== 'archived' && !s.teacherId);
+    if (openSubjects.length === 0) {
+      pushToast('info', 'All subjects already have teachers assigned.');
+      return;
+    }
+
+    const assignedCountByTeacher = new Map<string, number>();
+    subjects.forEach((s) => {
+      if (s.teacherId) {
+        assignedCountByTeacher.set(s.teacherId, (assignedCountByTeacher.get(s.teacherId) || 0) + 1);
+      }
+    });
+
+    const subjectAssignments: Array<{ sub: Subject; teacher: TeacherProfile }> = [];
+    const addedClassesByTeacher = new Map<string, Set<string>>();
+
+    for (const sub of openSubjects) {
+      const matching = activeTeachers.filter((t) =>
+        doesTeacherMatchSubject(t.subjects, sub.name, sub.code),
+      );
+      if (matching.length === 0) continue;
+
+      const sorted = [...matching].sort((a, b) => {
+        const aInClass =
+          (a.assignedClassIds || []).includes(sub.classId) || a.classTeacherOfClassId === sub.classId ? 0 : 1;
+        const bInClass =
+          (b.assignedClassIds || []).includes(sub.classId) || b.classTeacherOfClassId === sub.classId ? 0 : 1;
+        if (aInClass !== bInClass) return aInClass - bInClass;
+        return (assignedCountByTeacher.get(a.id) || 0) - (assignedCountByTeacher.get(b.id) || 0);
+      });
+
+      const chosen = sorted[0];
+      subjectAssignments.push({ sub, teacher: chosen });
+      assignedCountByTeacher.set(chosen.id, (assignedCountByTeacher.get(chosen.id) || 0) + 1);
+      if (!addedClassesByTeacher.has(chosen.id)) addedClassesByTeacher.set(chosen.id, new Set());
+      addedClassesByTeacher.get(chosen.id)!.add(sub.classId);
+    }
+
+    if (subjectAssignments.length === 0) {
+      pushToast('info', 'No unassigned subjects match your teachers’ Subject specialties yet.');
+      return;
+    }
+
+    setAutoAssigningSubjects(true);
+    try {
+      const now = serverTimestamp();
+      const CHUNK = 300;
+      for (let i = 0; i < subjectAssignments.length; i += CHUNK) {
+        const batch = writeBatch(db);
+        subjectAssignments.slice(i, i + CHUNK).forEach(({ sub, teacher }) => {
+          batch.update(doc(db, 'subjects', sub.id), {
+            teacherId: teacher.id,
+            teacherName: teacher.name,
+            updatedAt: now,
+          });
+        });
+        await batch.commit();
+      }
+
+      const teacherEntries = Array.from(addedClassesByTeacher.entries());
+      for (let i = 0; i < teacherEntries.length; i += CHUNK) {
+        const tBatch = writeBatch(db);
+        teacherEntries.slice(i, i + CHUNK).forEach(([tchId, classIdsSet]) => {
+          const teacher = teachers.find((t) => t.id === tchId);
+          if (!teacher) return;
+          const nextAssigned = Array.from(new Set([...(teacher.assignedClassIds || []), ...classIdsSet]));
+          tBatch.update(doc(db, 'teachers', teacher.id), {
+            assignedClassIds: nextAssigned,
+            updatedAt: now,
+          });
+          if (teacher.userId) {
+            tBatch.update(doc(db, 'users', teacher.userId), {
+              assignedClassIds: nextAssigned,
+              updatedAt: now,
+            });
+          }
+        });
+        await tBatch.commit();
+      }
+
+      pushToast(
+        'success',
+        `Auto-assigned ${subjectAssignments.length} class subject slot${
+          subjectAssignments.length === 1 ? '' : 's'
+        } based on Teachers' Subjects.`,
+      );
+    } catch (err) {
+      pushToast('error', err instanceof Error ? err.message : 'Unable to auto-assign teachers.');
+    } finally {
+      setAutoAssigningSubjects(false);
+    }
+  };
+
+  const syncTeacherForSubject = async (
+    teacherId: string,
+    classIdOrIds: string | string[],
+    subjectName: string,
+  ) => {
     if (!teacherId) return;
     const teacher = teachers.find((t) => t.id === teacherId);
     if (!teacher) return;
-    const nextAssigned = Array.from(new Set([...(teacher.assignedClassIds || []), classId]));
+    const addIds = Array.isArray(classIdOrIds) ? classIdOrIds : [classIdOrIds];
+    const nextAssigned = Array.from(new Set([...(teacher.assignedClassIds || []), ...addIds])).filter(Boolean);
     const nextSubjects = Array.from(new Set([...(teacher.subjects || []), subjectName])).slice(0, 20);
     await updateDoc(doc(db, 'teachers', teacher.id), {
       assignedClassIds: nextAssigned,
@@ -1958,6 +2148,7 @@ export function PrincipalClassesSubjectsView({
                 )
               : [{ id: savedClassId, name: className, code: cleanCode } as SchoolClass];
 
+          const createdSectionIdsForTeacher: string[] = [];
           for (const secCls of sectionsToCreate) {
             const existsInSec = subjects.some(
               (s) => s.classId === secCls.id && s.name.trim().toLowerCase() === subName.toLowerCase(),
@@ -1969,7 +2160,7 @@ export function PrincipalClassesSubjectsView({
                 ? `${draft.code.trim().toUpperCase()}${sectionsToCreate.length > 1 ? `-${secCls.code}` : ''}`
                 : `${subName.replace(/[^A-Za-z]/g, '').slice(0, 4).toUpperCase() || 'SUB'}-${secCls.code}`
             ).slice(0, 24);
-            const assignedTeacher = secCls.id === savedClassId ? subTeacher : undefined;
+            const assignedTeacher = subTeacher;
             await setDoc(doc(db, 'subjects', newSubId), {
               id: newSubId,
               schoolId,
@@ -1985,8 +2176,11 @@ export function PrincipalClassesSubjectsView({
               updatedAt: serverTimestamp(),
             });
             if (assignedTeacher) {
-              await syncTeacherForSubject(assignedTeacher.id, secCls.id, subName);
+              createdSectionIdsForTeacher.push(secCls.id);
             }
+          }
+          if (subTeacher && createdSectionIdsForTeacher.length > 0) {
+            await syncTeacherForSubject(subTeacher.id, createdSectionIdsForTeacher, subName);
           }
         }
       }
@@ -2063,6 +2257,7 @@ export function PrincipalClassesSubjectsView({
           ? orderedClasses.filter((c) => c.gradeLevel === cls.gradeLevel)
           : [cls];
         let created = 0;
+        const createdClassIdsForTeacher: string[] = [];
         for (const targetCls of targetClasses) {
           const exists = subjects.some(
             (s) => s.classId === targetCls.id && s.name.trim().toLowerCase() === cleanName.toLowerCase(),
@@ -2073,7 +2268,7 @@ export function PrincipalClassesSubjectsView({
             targetClasses.length > 1
               ? `${(subForm.code.trim() || cleanName.replace(/[^A-Za-z]/g, '').slice(0, 4)).toUpperCase()}-${targetCls.code}`.slice(0, 24)
               : cleanCode;
-          const assignedTeacher = targetCls.id === cls.id ? teacher : undefined;
+          const assignedTeacher = teacher;
           await setDoc(doc(db, 'subjects', id), {
             id,
             schoolId,
@@ -2089,9 +2284,12 @@ export function PrincipalClassesSubjectsView({
             updatedAt: serverTimestamp(),
           });
           if (assignedTeacher) {
-            await syncTeacherForSubject(assignedTeacher.id, targetCls.id, cleanName);
+            createdClassIdsForTeacher.push(targetCls.id);
           }
           created += 1;
+        }
+        if (teacher && createdClassIdsForTeacher.length > 0) {
+          await syncTeacherForSubject(teacher.id, createdClassIdsForTeacher, cleanName);
         }
         pushToast(
           'success',
@@ -2231,6 +2429,7 @@ export function PrincipalClassesSubjectsView({
       setQuickSubName('');
       setQuickSubCode('');
       setQuickSubTeacherId('');
+      setQuickSubTeacherTouched(false);
       pushToast(
         'success',
         teacher
@@ -2480,18 +2679,32 @@ export function PrincipalClassesSubjectsView({
           <div>
             <h2 className="text-base font-bold font-display text-slate-900">Subjects &amp; Faculty Allocation</h2>
             <p className="text-xs text-slate-500">
-              Define subjects per class and assign subject teachers. Teachers inherit these classes automatically.
+              Define subjects per class and assign subject teachers filtered strictly by each teacher&apos;s Subject specialty.
             </p>
           </div>
-          <Button
-            variant="secondary"
-            size="sm"
-            disabled={!canWrite || orderedClasses.length === 0}
-            onClick={() => openNewSubjectModal()}
-          >
-            <Plus className="w-4 h-4" />
-            Add Subject
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            {unassignedMatchableSubjectsCount > 0 && (
+              <Button
+                variant="secondary"
+                size="sm"
+                loading={autoAssigningSubjects}
+                disabled={!canWrite || autoAssigningSubjects}
+                onClick={handleAutoAssignSubjectsByTeacher}
+              >
+                <Sparkles className="w-3.5 h-3.5 text-teal-600" />
+                Auto-Assign by Subject ({unassignedMatchableSubjectsCount})
+              </Button>
+            )}
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={!canWrite || orderedClasses.length === 0}
+              onClick={() => openNewSubjectModal()}
+            >
+              <Plus className="w-4 h-4" />
+              Add Subject
+            </Button>
+          </div>
         </div>
 
         {filteredSubjects.length === 0 ? (
@@ -2526,12 +2739,7 @@ export function PrincipalClassesSubjectsView({
                           onChange={(e) => handleQuickAssignSubjectTeacher(s, e.target.value)}
                           className="px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg bg-white focus:outline-none focus:border-teal-600"
                         >
-                          <option value="">Unassigned</option>
-                          {teachers.map((t) => (
-                            <option key={t.id} value={t.id}>
-                              {t.name} ({t.accessCode || t.staffId})
-                            </option>
-                          ))}
+                          {renderSubjectTeacherOptions(s.name, s.code, s.teacherId || '', 'Unassigned')}
                         </select>
                       ) : (
                         <span>{s.teacherName || 'Unassigned'}</span>
@@ -2555,7 +2763,10 @@ export function PrincipalClassesSubjectsView({
       {/* Class Detail Modal: Assign Class Teacher, Room, Subject Teachers, Add/Remove Subjects & Download Codes */}
       <Modal
         open={Boolean(detailClass)}
-        onClose={() => setDetailClassId(null)}
+        onClose={() => {
+          setDetailClassId(null);
+          setQuickSubTeacherTouched(false);
+        }}
         title={detailClass ? `${detailClass.name} (${detailClass.code})` : 'Class Details'}
         subtitle={
           detailClass
@@ -2670,12 +2881,7 @@ export function PrincipalClassesSubjectsView({
                         onChange={(e) => handleQuickAssignSubjectTeacher(sub, e.target.value)}
                         className="w-full px-2.5 py-1.5 text-xs font-semibold text-slate-900 dark:text-slate-100 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg focus:outline-none focus:border-teal-600"
                       >
-                        <option value="">Unassigned</option>
-                        {teachers.map((t) => (
-                          <option key={t.id} value={t.id}>
-                            {t.name} ({t.accessCode || t.staffId})
-                          </option>
-                        ))}
+                        {renderSubjectTeacherOptions(sub.name, sub.code, sub.teacherId || '', 'Unassigned')}
                       </select>
                     ) : (
                       <p className="text-sm font-bold text-slate-900 dark:text-slate-100">{sub.teacherName || 'Unassigned'}</p>
@@ -2698,7 +2904,15 @@ export function PrincipalClassesSubjectsView({
                     <input
                       type="text"
                       value={quickSubName}
-                      onChange={(e) => setQuickSubName(e.target.value)}
+                      onChange={(e) => {
+                        const nextName = e.target.value;
+                        setQuickSubName(nextName);
+                        if (!quickSubTeacherTouched) {
+                          setQuickSubTeacherId(
+                            pickBestTeacherForSubject(nextName, quickSubCode, detailClass.id),
+                          );
+                        }
+                      }}
                       placeholder="Subject name (e.g., Mathematics)"
                       className="sm:col-span-4 px-3 py-1.5 text-xs bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-lg focus:outline-none focus:border-blue-600"
                     />
@@ -2711,15 +2925,18 @@ export function PrincipalClassesSubjectsView({
                     />
                     <select
                       value={quickSubTeacherId}
-                      onChange={(e) => setQuickSubTeacherId(e.target.value)}
+                      onChange={(e) => {
+                        setQuickSubTeacherId(e.target.value);
+                        setQuickSubTeacherTouched(true);
+                      }}
                       className="sm:col-span-4 px-3 py-1.5 text-xs bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-lg focus:outline-none focus:border-blue-600"
                     >
-                      <option value="">Assign Teacher (Optional)</option>
-                      {teachers.map((t) => (
-                        <option key={t.id} value={t.id}>
-                          {t.name} ({t.accessCode || t.staffId})
-                        </option>
-                      ))}
+                      {renderSubjectTeacherOptions(
+                        quickSubName,
+                        quickSubCode,
+                        quickSubTeacherId,
+                        'Assign Teacher (Optional)',
+                      )}
                     </select>
                     <Button
                       type="submit"
@@ -2989,11 +3206,24 @@ export function PrincipalClassesSubjectsView({
                     <input
                       type="text"
                       value={row.name}
-                      onChange={(e) =>
+                      onChange={(e) => {
+                        const nextName = e.target.value;
                         setClassSubjectDrafts((prev) =>
-                          prev.map((r, i) => (i === idx ? { ...r, name: e.target.value } : r)),
-                        )
-                      }
+                          prev.map((r, i) => {
+                            if (i !== idx) return r;
+                            if (r.id) return { ...r, name: nextName };
+                            const currentTeacher = teachers.find((t) => t.id === r.teacherId);
+                            const stillMatches =
+                              currentTeacher &&
+                              doesTeacherMatchSubject(currentTeacher.subjects, nextName, r.code);
+                            const nextTeacherId =
+                              stillMatches
+                                ? r.teacherId
+                                : pickBestTeacherForSubject(nextName, r.code, editingClass?.id);
+                            return { ...r, name: nextName, teacherId: nextTeacherId };
+                          }),
+                        );
+                      }}
                       placeholder="Subject Name"
                       className="col-span-5 px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-lg"
                     />
@@ -3017,12 +3247,7 @@ export function PrincipalClassesSubjectsView({
                       }
                       className="col-span-4 px-2 py-1.5 text-xs bg-white border border-slate-300 rounded-lg"
                     >
-                      <option value="">Teacher (Optional)</option>
-                      {teachers.map((t) => (
-                        <option key={t.id} value={t.id}>
-                          {t.name}
-                        </option>
-                      ))}
+                      {renderSubjectTeacherOptions(row.name, row.code, row.teacherId, 'Teacher (Optional)')}
                     </select>
                     <div className="col-span-1 flex justify-end">
                       {!row.id && (
@@ -3076,7 +3301,27 @@ export function PrincipalClassesSubjectsView({
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-medium text-slate-700 mb-1">Subject Name *</label>
-              <input type="text" required value={subForm.name} onChange={(e) => setSubForm({ ...subForm, name: e.target.value })} placeholder="Mathematics" className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg" />
+              <input
+                type="text"
+                required
+                value={subForm.name}
+                onChange={(e) => {
+                  const nextName = e.target.value;
+                  setSubForm((prev) => {
+                    if (editingSubject) return { ...prev, name: nextName };
+                    const curTeacher = teachers.find((t) => t.id === prev.teacherId);
+                    const stillMatches =
+                      curTeacher && doesTeacherMatchSubject(curTeacher.subjects, nextName, prev.code);
+                    const nextTeacherId =
+                      stillMatches
+                        ? prev.teacherId
+                        : pickBestTeacherForSubject(nextName, prev.code, prev.classId);
+                    return { ...prev, name: nextName, teacherId: nextTeacherId };
+                  });
+                }}
+                placeholder="Mathematics"
+                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+              />
             </div>
             <div>
               <label className="block text-xs font-medium text-slate-700 mb-1">Subject Code</label>
@@ -3109,10 +3354,7 @@ export function PrincipalClassesSubjectsView({
           <div>
             <label className="block text-xs font-medium text-slate-700 mb-1">Assigned Subject Teacher</label>
             <select value={subForm.teacherId} onChange={(e) => setSubForm({ ...subForm, teacherId: e.target.value })} className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white">
-              <option value="">Unassigned</option>
-              {teachers.map((t) => (
-                <option key={t.id} value={t.id}>{t.name} ({t.accessCode || t.staffId})</option>
-              ))}
+              {renderSubjectTeacherOptions(subForm.name, subForm.code, subForm.teacherId, 'Unassigned')}
             </select>
           </div>
           <div className="flex justify-end gap-3">

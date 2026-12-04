@@ -62,13 +62,16 @@ import {
   upsertMemberAccessCode,
 } from '../../lib/schoolProvisioning';
 import {
+  computeNextTeacherAccessCode,
   deriveSchoolPrefix,
   formatGradeSummaryCompact,
   formatMemberRoleCode,
   formatPrincipalCode,
+  formatSpreadsheetDate,
   groupClassesByGrade,
   sanitizePhoneDigits,
 } from '../../lib/schoolCodes';
+import { doesTeacherMatchSubject } from '../../lib/subjectMatching';
 import {
   CoordinatorGradeOnlyPicker,
   TeacherSubjectClassPicker,
@@ -280,6 +283,7 @@ export default function PrincipalPortal() {
               schoolId={schoolId}
               schoolCode={schoolPrefix}
               schoolName={activeSchool?.name || ''}
+              allocatedTeachers={activeSchool?.allocatedTeachers}
               actor={activeUser}
               canWrite={access.canWrite}
               globalSearch={globalSearch}
@@ -433,6 +437,7 @@ export default function PrincipalPortal() {
           defaultTab={excelImportState.tab}
           school={activeSchool}
           classes={data.classes}
+          subjects={data.subjects}
           students={data.students}
           teachers={data.teachers}
           actor={activeUser}
@@ -1022,6 +1027,7 @@ function PrincipalTeachersView({
   schoolId,
   schoolCode,
   schoolName,
+  allocatedTeachers,
   actor,
   canWrite,
   globalSearch,
@@ -1034,6 +1040,7 @@ function PrincipalTeachersView({
   schoolId: string;
   schoolCode: string;
   schoolName: string;
+  allocatedTeachers?: number;
   actor: PlatformUser;
   canWrite: boolean;
   globalSearch: string;
@@ -1063,21 +1070,15 @@ function PrincipalTeachersView({
 
   const filtered = teachers.filter((t) => {
     const q = globalSearch.trim().toLowerCase();
-    return !q || `${t.name} ${t.staffId} ${t.email} ${(t.subjects || []).join(' ')}`.toLowerCase().includes(q);
+    return !q || `${t.name} ${t.staffId} ${t.accessCode || ''} ${t.email} ${(t.subjects || []).join(' ')}`.toLowerCase().includes(q);
   });
 
-  const computeNextTeacherCode = () => {
-    const used = new Set(
-      teachers.flatMap((t) => [t.staffId, t.accessCode || '']).map((v) => v.trim().toUpperCase()).filter(Boolean),
-    );
-    let seq = teachers.length + 1;
-    let candidate = formatMemberRoleCode(schoolCode, 'teacher', seq, Math.max(seq, 10));
-    while (used.has(candidate.toUpperCase()) && seq < teachers.length + 500) {
-      seq += 1;
-      candidate = formatMemberRoleCode(schoolCode, 'teacher', seq, Math.max(seq, 10));
-    }
-    return candidate;
-  };
+  const computeNextTeacherCode = () =>
+    computeNextTeacherAccessCode({
+      schoolCode,
+      existingTeachers: teachers,
+      allocatedTeachers,
+    });
 
   const openNew = () => {
     setEditing(null);
@@ -1141,15 +1142,40 @@ function PrincipalTeachersView({
       ).filter(Boolean);
 
       if (editing) {
-        const immutableStaffId = editing.staffId || form.staffId.trim().slice(0, 32);
+        const cleanAccess = (editing.accessCode || '').trim().toUpperCase();
+        const immutableStaffId =
+          cleanAccess && !/^STF-/i.test(cleanAccess)
+            ? cleanAccess
+            : editing.staffId && !/^STF-/i.test(editing.staffId)
+              ? editing.staffId
+              : computeNextTeacherCode();
+
+        // Also auto-link any unassigned matching subjects inside newly assigned classes
+        const autoMatchedSubjectIds =
+          subjectsList.length > 0 && finalAssignedClassIds.length > 0
+            ? subjects
+                .filter(
+                  (s) =>
+                    s.status !== 'archived' &&
+                    !s.teacherId &&
+                    finalAssignedClassIds.includes(s.classId) &&
+                    doesTeacherMatchSubject(subjectsList, s.name, s.code),
+                )
+                .map((s) => s.id)
+            : [];
+        const combinedSelectedSubjectIds = Array.from(
+          new Set([...selectedSubjectIds, ...autoMatchedSubjectIds]),
+        );
+
         await updateDoc(doc(db, 'teachers', editing.id), {
           staffId: immutableStaffId,
+          accessCode: cleanAccess || immutableStaffId,
           name: cleanName,
           email: form.email.trim().toLowerCase().slice(0, 160),
           phone: form.phone.trim().slice(0, 32),
           subjects: subjectsList,
           qualifications: form.qualifications.trim().slice(0, 160),
-          joiningDate: form.joiningDate.slice(0, 32),
+          joiningDate: formatSpreadsheetDate(form.joiningDate).slice(0, 32),
           assignedClassIds: finalAssignedClassIds,
           classTeacherOfClassId: form.classTeacherOfClassId,
           status: form.status,
@@ -1160,8 +1186,8 @@ function PrincipalTeachersView({
         const previouslyAssignedSubIds = new Set(
           subjects.filter((s) => s.teacherId === editing.id).map((s) => s.id),
         );
-        const nextSubSet = new Set(selectedSubjectIds);
-        for (const subId of selectedSubjectIds) {
+        const nextSubSet = new Set(combinedSelectedSubjectIds);
+        for (const subId of combinedSelectedSubjectIds) {
           const existingSub = subjects.find((s) => s.id === subId);
           if (existingSub && (existingSub.teacherId !== editing.id || existingSub.teacherName !== cleanName)) {
             await updateDoc(doc(db, 'subjects', subId), {
@@ -1250,6 +1276,22 @@ function PrincipalTeachersView({
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
+        const autoMatchedSubjectIds =
+          subjectsList.length > 0 && finalAssignedClassIds.length > 0
+            ? subjects
+                .filter(
+                  (s) =>
+                    s.status !== 'archived' &&
+                    !s.teacherId &&
+                    finalAssignedClassIds.includes(s.classId) &&
+                    doesTeacherMatchSubject(subjectsList, s.name, s.code),
+                )
+                .map((s) => s.id)
+            : [];
+        const combinedNewSubjectIds = Array.from(
+          new Set([...selectedSubjectIds, ...autoMatchedSubjectIds]),
+        );
+
         await setDoc(doc(db, 'teachers', id), {
           id,
           schoolId,
@@ -1260,7 +1302,7 @@ function PrincipalTeachersView({
           phone: form.phone.trim().slice(0, 32),
           subjects: subjectsList,
           qualifications: form.qualifications.trim().slice(0, 160),
-          joiningDate: form.joiningDate.slice(0, 32),
+          joiningDate: formatSpreadsheetDate(form.joiningDate).slice(0, 32),
           assignedClassIds: finalAssignedClassIds,
           classTeacherOfClassId: form.classTeacherOfClassId,
           accessCode: teacherCode,
@@ -1269,7 +1311,7 @@ function PrincipalTeachersView({
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
-        for (const subId of selectedSubjectIds) {
+        for (const subId of combinedNewSubjectIds) {
           await updateDoc(doc(db, 'subjects', subId), {
             teacherId: id,
             teacherName: cleanName,
@@ -1387,7 +1429,9 @@ function PrincipalTeachersView({
                   <tr key={t.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/50">
                     <td className="py-3 px-4">
                       <p className="font-semibold text-slate-900 dark:text-slate-100">{t.name}</p>
-                      <p className="text-xs text-slate-500 dark:text-slate-400 font-mono">{t.staffId} · {t.email}</p>
+                      <p className="text-xs text-slate-500 dark:text-slate-400 font-mono">
+                        {(t.accessCode && !/^STF-/i.test(t.accessCode) ? t.accessCode : t.staffId)} · {t.email}
+                      </p>
                     </td>
                     <td className="py-3 px-4 text-xs text-slate-700 dark:text-slate-300">{subjectSummary.join(', ') || '—'}</td>
                     <td className="py-3 px-4 text-xs text-slate-700 dark:text-slate-300 max-w-xs">
@@ -1403,7 +1447,9 @@ function PrincipalTeachersView({
                         </p>
                       )}
                     </td>
-                    <td className="py-3 px-4 text-xs text-slate-500 dark:text-slate-400 tabular-nums">{t.joiningDate || '—'}</td>
+                    <td className="py-3 px-4 text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+                      {formatSpreadsheetDate(t.joiningDate) || t.joiningDate || '—'}
+                    </td>
                     <td className="py-3 px-4"><StatusText status={t.status} /></td>
                     <td className="py-3 px-4 text-right">
                       <div className="inline-flex items-center gap-1.5">

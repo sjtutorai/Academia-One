@@ -25,6 +25,7 @@ import { detectExamConflicts, detectTimetableConflicts } from '../../lib/permiss
 import { exportToCsv } from '../../lib/csv';
 import { recordAuditLog } from '../../lib/audit';
 import { sanitizePhoneDigits, sortClassesInOrder } from '../../lib/schoolCodes';
+import { partitionTeachersForSubject } from '../../lib/subjectMatching';
 import {
   buildDefaultPeriodSchedule,
   chainPeriodScheduleTimings,
@@ -178,7 +179,11 @@ export function PrincipalTimetableView({
   const visiblePeriods = useMemo(() => {
     return timetable
       .filter((p) => (viewBy === 'class' ? p.classId === activeClassId : p.teacherId === activeTeacherId))
-      .sort((a, b) => a.startTime.localeCompare(b.startTime) || a.periodNumber - b.periodNumber);
+      .sort(
+        (a, b) =>
+          (parseHHMMToMinutes(a.startTime) ?? 9999) - (parseHHMMToMinutes(b.startTime) ?? 9999) ||
+          a.periodNumber - b.periodNumber,
+      );
   }, [timetable, viewBy, activeClassId, activeTeacherId]);
 
   const liveConflicts = useMemo(() => {
@@ -626,7 +631,7 @@ export function PrincipalTimetableView({
         (a, b) =>
           a.className.localeCompare(b.className) ||
           workingDays.indexOf(a.dayOfWeek) - workingDays.indexOf(b.dayOfWeek) ||
-          a.startTime.localeCompare(b.startTime) ||
+          (parseHHMMToMinutes(a.startTime) ?? 9999) - (parseHHMMToMinutes(b.startTime) ?? 9999) ||
           a.periodNumber - b.periodNumber,
       );
 
@@ -727,6 +732,22 @@ export function PrincipalTimetableView({
     const scoped = subjects.filter((s) => s.classId === form.classId);
     return scoped.length > 0 ? scoped : subjects;
   }, [subjects, form.classId]);
+
+  const selectedFormSubject = useMemo(
+    () => subjects.find((s) => s.id === form.subjectId) || null,
+    [subjects, form.subjectId],
+  );
+
+  const formTeacherPartition = useMemo(
+    () =>
+      partitionTeachersForSubject(
+        teachers,
+        selectedFormSubject?.name || '',
+        selectedFormSubject?.code,
+        form.teacherId,
+      ),
+    [teachers, selectedFormSubject, form.teacherId],
+  );
 
   const validImportCount = parseResult ? parseResult.periods.filter((p) => p.errors.length === 0).length : 0;
   const errorImportCount = parseResult ? parseResult.periods.filter((p) => p.errors.length > 0).length : 0;
@@ -1004,10 +1025,18 @@ export function PrincipalTimetableView({
                   onChange={(e) => {
                     const nextSubId = e.target.value;
                     const matched = subjects.find((s) => s.id === nextSubId);
+                    const subPart = partitionTeachersForSubject(
+                      teachers,
+                      matched?.name || '',
+                      matched?.code,
+                    );
+                    const nextTeacherId =
+                      matched?.teacherId ||
+                      (subPart.matching.length > 0 ? subPart.matching[0].id : form.teacherId);
                     setForm({
                       ...form,
                       subjectId: nextSubId,
-                      teacherId: matched?.teacherId || form.teacherId,
+                      teacherId: nextTeacherId,
                     });
                   }}
                   className="w-full px-3 py-2 text-sm border border-slate-300 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100"
@@ -1028,11 +1057,34 @@ export function PrincipalTimetableView({
                   className="w-full px-3 py-2 text-sm border border-slate-300 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100"
                 >
                   <option value="">Unassigned</option>
-                  {teachers.map((t) => (
-                    <option key={t.id} value={t.id}>
-                      {t.name}
-                    </option>
-                  ))}
+                  {(() => {
+                    const { matching, others, hasSubjectFilter } = formTeacherPartition;
+                    const currentFallback =
+                      form.teacherId && !matching.some((t) => t.id === form.teacherId)
+                        ? others.find((t) => t.id === form.teacherId)
+                        : undefined;
+                    if (!hasSubjectFilter || matching.length === 0) {
+                      return (matching.length > 0 ? matching : others).map((t) => (
+                        <option key={t.id} value={t.id}>
+                          {t.name}
+                        </option>
+                      ));
+                    }
+                    return (
+                      <>
+                        {matching.map((t) => (
+                          <option key={t.id} value={t.id}>
+                            {t.name}
+                          </option>
+                        ))}
+                        {currentFallback && (
+                          <option value={currentFallback.id}>
+                            {currentFallback.name} (Currently assigned)
+                          </option>
+                        )}
+                      </>
+                    );
+                  })()}
                 </select>
               </div>
               <div>
@@ -1413,7 +1465,7 @@ export function PrincipalTimetableView({
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                    {aiVisiblePreview.slice(0, 60).map((row, idx) => (
+                    {aiVisiblePreview.slice(0, 150).map((row, idx) => (
                       <tr
                         key={`${row.classId}_${row.dayOfWeek}_${row.startTime}_${idx}`}
                         className={row.isBreak ? 'bg-amber-50/50 dark:bg-amber-950/20' : ''}
@@ -1431,9 +1483,9 @@ export function PrincipalTimetableView({
                     ))}
                   </tbody>
                 </table>
-                {aiVisiblePreview.length > 60 && (
+                {aiVisiblePreview.length > 150 && (
                   <p className="text-[11px] text-slate-500 dark:text-slate-400 px-3 py-2 bg-slate-50 dark:bg-slate-800/70">
-                    Showing first 60 of {aiVisiblePreview.length} generated slots. All slots will be published.
+                    Showing first 150 of {aiVisiblePreview.length} generated slots. All slots will be published.
                   </p>
                 )}
               </div>

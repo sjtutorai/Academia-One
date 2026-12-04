@@ -18,6 +18,7 @@ import {
   doc,
   getDocFromServer,
   type Firestore,
+  type FirestoreSettings,
 } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
 
@@ -26,9 +27,10 @@ const app = getApps().length > 0 ? getApps()[0] : initializeApp(firebaseConfig);
 function createResilientFirestore(): Firestore {
   const transportSettings = {
     experimentalForceLongPolling: true,
-    experimentalLongPollingOptions: { timeoutSeconds: 20 },
+    experimentalLongPollingOptions: { timeoutSeconds: 8 },
+    useFetchStreams: false,
     ignoreUndefinedProperties: true,
-  };
+  } as FirestoreSettings;
 
   const inIframe = (() => {
     try {
@@ -88,6 +90,13 @@ if (typeof window !== 'undefined') {
   window.addEventListener('online', () => {
     void enableNetwork(db).catch(() => undefined);
   });
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible' && navigator.onLine !== false) {
+        void enableNetwork(db).catch(() => undefined);
+      }
+    });
+  }
 }
 
 export enum OperationType {

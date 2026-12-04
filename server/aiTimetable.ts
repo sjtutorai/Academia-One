@@ -1,4 +1,5 @@
 import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
+import { doesTeacherMatchSubject } from '../src/lib/subjectMatching.js';
 
 export interface AiTimetableSlotInput {
   periodNumber: number;
@@ -302,22 +303,26 @@ export async function generateAiTimetable(
   const customInstructions =
     typeof payload.customInstructions === 'string' ? payload.customInstructions.trim().slice(0, 500) : '';
 
+  const requiredPeriodNumbers = teachingSlots.map((s) => Number(s.periodNumber));
+
   const systemInstruction = [
     'You are an expert school academic timetable scheduler for SJ Academia One.',
     'Generate a clean, balanced, conflict-free weekly timetable using ONLY the provided classes, subjects, teachers, rooms, working days, and teaching period numbers.',
     'Hard scheduling rules:',
     '1. Never schedule breaks or periodNumber 0 — ONLY schedule the provided teaching period numbers (1..N). Breaks are added separately.',
-    '2. Never assign the same teacher to two different classes on the same dayOfWeek and periodNumber (or overlapping with busyOtherClassPeriods).',
-    '3. Never assign the same room to two different classes on the same dayOfWeek and periodNumber (or overlapping with busyOtherClassPeriods).',
-    '4. For each class, use the subjects whose classId matches that class and the teacherId already assigned to that subject. If a class has no dedicated subjects, pick appropriate subjects from the provided subjects list and match with teachers whose subjects include that subject.',
-    '5. Distribute subjects evenly across the week, avoid scheduling the same subject in consecutive periods when possible, and balance daily teacher workload.',
-    '6. Always copy the EXACT classId, subjectId, teacherId, roomId, dayOfWeek (exact full day name like "Monday"), and integer periodNumber from the input JSON. Never invent fake IDs.',
-    '7. Fill EVERY workingDay and EVERY teaching periodNumber for EVERY target class.',
+    '2. ALWAYS start scheduling from Period 1 (the very first teaching period) through the last teaching period in ascending order (1, 2, 3, ..., N) for every workingDay and every target class. NEVER skip morning Periods 1..6 or jump directly to Period 7.',
+    '3. Never assign the same teacher to two different classes on the same dayOfWeek and periodNumber (or overlapping with busyOtherClassPeriods). If one teacher is busy during Period 1 in another class, schedule a different subject whose teacher IS free in Period 1 — never omit Period 1.',
+    '4. Never assign the same room to two different classes on the same dayOfWeek and periodNumber (or overlapping with busyOtherClassPeriods).',
+    '5. For each class, use the subjects whose classId matches that class and the teacherId already assigned to that subject. Also honor teachers whose assignedClassIds includes that classId paired with their listed subjects. If a class has no dedicated subjects, pick appropriate subjects from the teachers assigned to that class or from the provided subjects list.',
+    '6. Distribute subjects evenly across the week, avoid scheduling the same subject in consecutive periods when possible, and balance daily teacher workload.',
+    '7. Always copy the EXACT classId, subjectId, teacherId, roomId, dayOfWeek (exact full day name like "Monday"), and integer periodNumber from the input JSON. Never invent fake IDs.',
+    `8. Every target class on every workingDay MUST include every periodNumber in [${requiredPeriodNumbers.join(', ')}].`,
   ].join('\n');
 
   const promptData = {
     schoolName: (payload.schoolName || 'School').slice(0, 120),
     workingDays,
+    requiredPeriodNumbers,
     teachingPeriods: teachingSlots.map((s) => ({
       periodNumber: Number(s.periodNumber),
       label: s.label,
@@ -362,7 +367,7 @@ export async function generateAiTimetable(
       roomId: b.roomId || '',
     })),
     principalPreferences:
-      customInstructions || 'Balanced distribution of subjects across morning and afternoon periods.',
+      customInstructions || 'Start from Period 1 and distribute subjects cleanly across all teaching periods.',
   };
 
   const responseSchema = {
@@ -374,7 +379,7 @@ export async function generateAiTimetable(
       },
       assignments: {
         type: Type.ARRAY,
-        description: 'List of scheduled teaching periods covering every target class, working day, and teaching period.',
+        description: 'List of scheduled teaching periods starting at Period 1 and covering every target class, working day, and teaching period.',
         items: {
           type: Type.OBJECT,
           properties: {
@@ -406,7 +411,7 @@ export async function generateAiTimetable(
         () =>
           ai.models.generateContent({
             model: modelName,
-            contents: `Generate the complete weekly timetable JSON for this school data:\n${JSON.stringify(promptData)}`,
+            contents: `Generate the complete weekly timetable JSON starting from Period 1 (${requiredPeriodNumbers.join(', ')}) for this school data:\n${JSON.stringify(promptData)}`,
             config: {
               systemInstruction,
               thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
@@ -510,6 +515,22 @@ export async function generateAiTimetable(
         roomId: b.roomId || '',
       }));
 
+  const isTeacherBusyAt = (tid: string, dayOfWeek: string, startTime: string, endTime: string) =>
+    usedTeacherSlots.some(
+      (u) =>
+        u.teacherId === tid &&
+        u.dayOfWeek === dayOfWeek &&
+        timesOverlap(startTime, endTime, u.startTime, u.endTime),
+    );
+
+  const isRoomBusyAt = (rid: string, dayOfWeek: string, startTime: string, endTime: string) =>
+    usedRoomSlots.some(
+      (u) =>
+        u.roomId === rid &&
+        u.dayOfWeek === dayOfWeek &&
+        timesOverlap(startTime, endTime, u.startTime, u.endTime),
+    );
+
   const normalizedPeriods: AiGeneratedPeriodItem[] = [];
 
   for (const item of rawAssignments) {
@@ -565,29 +586,38 @@ export async function generateAiTimetable(
       (rawTchLower ? allTeachers.find((t) => t.name.toLowerCase() === rawTchLower) : undefined) ||
       (matchedSub?.teacherName
         ? allTeachers.find((t) => t.name.toLowerCase() === matchedSub.teacherName!.toLowerCase())
-        : undefined);
-
-    const isTeacherBusy = (tid: string) =>
-      usedTeacherSlots.some(
-        (u) =>
-          u.teacherId === tid &&
-          u.dayOfWeek === dayOfWeek &&
-          timesOverlap(slotCfg.startTime, slotCfg.endTime, u.startTime, u.endTime),
-      );
-
-    if (matchedTeacher && isTeacherBusy(matchedTeacher.id)) {
-      const subLower = subjectName.toLowerCase();
-      const altTeacher = allTeachers.find(
+        : undefined) ||
+      allTeachers.find(
         (t) =>
-          !isTeacherBusy(t.id) &&
-          Array.isArray(t.subjects) &&
-          t.subjects.some((s) => s.toLowerCase() === subLower),
+          !isTeacherBusyAt(t.id, dayOfWeek, slotCfg.startTime, slotCfg.endTime) &&
+          Array.isArray(t.assignedClassIds) &&
+          t.assignedClassIds.includes(cls.id) &&
+          doesTeacherMatchSubject(t.subjects, subjectName, matchedSub?.code),
+      ) ||
+      allTeachers.find(
+        (t) =>
+          !isTeacherBusyAt(t.id, dayOfWeek, slotCfg.startTime, slotCfg.endTime) &&
+          doesTeacherMatchSubject(t.subjects, subjectName, matchedSub?.code),
       );
-      matchedTeacher = altTeacher;
+
+    if (matchedTeacher && isTeacherBusyAt(matchedTeacher.id, dayOfWeek, slotCfg.startTime, slotCfg.endTime)) {
+      matchedTeacher =
+        allTeachers.find(
+          (t) =>
+            !isTeacherBusyAt(t.id, dayOfWeek, slotCfg.startTime, slotCfg.endTime) &&
+            Array.isArray(t.assignedClassIds) &&
+            t.assignedClassIds.includes(cls.id) &&
+            doesTeacherMatchSubject(t.subjects, subjectName, matchedSub?.code),
+        ) ||
+        allTeachers.find(
+          (t) =>
+            !isTeacherBusyAt(t.id, dayOfWeek, slotCfg.startTime, slotCfg.endTime) &&
+            doesTeacherMatchSubject(t.subjects, subjectName, matchedSub?.code),
+        );
     }
 
     const teacherId = matchedTeacher?.id || '';
-    const teacherName = (matchedTeacher?.name || matchedSub?.teacherName || rawTchName || '').slice(0, 120);
+    const teacherName = (matchedTeacher?.name || (!teacherId && !rawTchName ? '' : matchedTeacher?.name || '')).slice(0, 120);
     if (teacherId) {
       usedTeacherSlots.push({
         dayOfWeek,
@@ -610,16 +640,8 @@ export async function generateAiTimetable(
           )
         : undefined);
 
-    const isRoomBusy = (rid: string) =>
-      usedRoomSlots.some(
-        (u) =>
-          u.roomId === rid &&
-          u.dayOfWeek === dayOfWeek &&
-          timesOverlap(slotCfg.startTime, slotCfg.endTime, u.startTime, u.endTime),
-      );
-
-    if (matchedRoom && isRoomBusy(matchedRoom.id)) {
-      matchedRoom = allRooms.find((r) => !isRoomBusy(r.id));
+    if (matchedRoom && isRoomBusyAt(matchedRoom.id, dayOfWeek, slotCfg.startTime, slotCfg.endTime)) {
+      matchedRoom = allRooms.find((r) => !isRoomBusyAt(r.id, dayOfWeek, slotCfg.startTime, slotCfg.endTime));
     }
 
     const roomId = matchedRoom?.id || '';
@@ -658,6 +680,198 @@ export async function generateAiTimetable(
     );
   }
 
+  // Ensure every target class starts strictly from Period 1 and covers all teaching slots 1..N
+  // whenever the model omitted earlier morning slots (e.g. skipped Periods 1-6 and jumped to Period 7).
+  const fallbackSubjectsFromTeachers: AiTimetableSubjectInput[] = [];
+  if (allSubjects.length === 0) {
+    const seenSubNames = new Set<string>();
+    for (const tch of allTeachers) {
+      for (const sName of tch.subjects || []) {
+        const clean = sName.trim();
+        if (!clean) continue;
+        const key = clean.toLowerCase();
+        if (seenSubNames.has(key)) continue;
+        seenSubNames.add(key);
+        fallbackSubjectsFromTeachers.push({
+          id: '',
+          name: clean,
+          code: '',
+          classId: '',
+          teacherId: tch.id,
+          teacherName: tch.name,
+        });
+      }
+    }
+  }
+
+  const periodLookupMap = new Map<string, AiGeneratedPeriodItem>();
+  const weeklySubjectCounts = new Map<string, number>();
+  const dailySubjectCounts = new Map<string, number>();
+
+  for (const p of normalizedPeriods) {
+    periodLookupMap.set(`${p.classId}::${p.dayOfWeek}::${p.periodNumber}`, p);
+    const wKey = `${p.classId}::${p.subjectName.toLowerCase()}`;
+    weeklySubjectCounts.set(wKey, (weeklySubjectCounts.get(wKey) || 0) + 1);
+    const dKey = `${p.classId}::${p.dayOfWeek}::${p.subjectName.toLowerCase()}`;
+    dailySubjectCounts.set(dKey, (dailySubjectCounts.get(dKey) || 0) + 1);
+  }
+
+  let autoFilledCount = 0;
+
+  for (const cls of targetClasses) {
+    const dedicatedSubs = allSubjects.filter((s) => s.classId === cls.id);
+    const classAssignedTeachers = allTeachers.filter(
+      (t) => Array.isArray(t.assignedClassIds) && t.assignedClassIds.includes(cls.id),
+    );
+    const subjectsFromAssignedTeachers: AiTimetableSubjectInput[] = [];
+    if (dedicatedSubs.length === 0 && classAssignedTeachers.length > 0) {
+      const seenSubNames = new Set<string>();
+      for (const tch of classAssignedTeachers) {
+        for (const sName of tch.subjects || []) {
+          const clean = sName.trim();
+          if (!clean) continue;
+          const key = clean.toLowerCase();
+          if (seenSubNames.has(key)) continue;
+          seenSubNames.add(key);
+          subjectsFromAssignedTeachers.push({
+            id: '',
+            name: clean,
+            code: '',
+            classId: cls.id,
+            teacherId: tch.id,
+            teacherName: tch.name,
+          });
+        }
+      }
+    }
+
+    const candidateSubjects =
+      dedicatedSubs.length > 0
+        ? dedicatedSubs
+        : subjectsFromAssignedTeachers.length > 0
+          ? subjectsFromAssignedTeachers
+          : allSubjects.length > 0
+            ? Array.from(new Map(allSubjects.map((s) => [s.name.toLowerCase(), s])).values())
+            : fallbackSubjectsFromTeachers.length > 0
+              ? fallbackSubjectsFromTeachers
+              : [{ id: '', name: 'General Study', code: '', classId: cls.id, teacherId: '', teacherName: '' }];
+
+    for (const dayOfWeek of workingDays) {
+      for (let slotIdx = 0; slotIdx < teachingSlots.length; slotIdx += 1) {
+        const slotCfg = teachingSlots[slotIdx];
+        const periodNumber = Number(slotCfg.periodNumber);
+        const dedupeKey = `${cls.id}::${dayOfWeek}::${periodNumber}`;
+        if (seenClassDayPeriod.has(dedupeKey)) continue;
+
+        const prevPeriod =
+          slotIdx > 0
+            ? periodLookupMap.get(`${cls.id}::${dayOfWeek}::${Number(teachingSlots[slotIdx - 1].periodNumber)}`)
+            : undefined;
+        const nextPeriod =
+          slotIdx + 1 < teachingSlots.length
+            ? periodLookupMap.get(`${cls.id}::${dayOfWeek}::${Number(teachingSlots[slotIdx + 1].periodNumber)}`)
+            : undefined;
+
+        let bestChoice: {
+          sub: AiTimetableSubjectInput;
+          teacher: AiTimetableTeacherInput | undefined;
+          score: number;
+        } | null = null;
+
+        for (let cIdx = 0; cIdx < candidateSubjects.length; cIdx += 1) {
+          const sub = candidateSubjects[cIdx];
+          const preferredTeacher = sub.teacherId ? teacherMap.get(sub.teacherId) : undefined;
+          const freeTeacher =
+            preferredTeacher && !isTeacherBusyAt(preferredTeacher.id, dayOfWeek, slotCfg.startTime, slotCfg.endTime)
+              ? preferredTeacher
+              : allTeachers.find(
+                  (t) =>
+                    !isTeacherBusyAt(t.id, dayOfWeek, slotCfg.startTime, slotCfg.endTime) &&
+                    Array.isArray(t.assignedClassIds) &&
+                    t.assignedClassIds.includes(cls.id) &&
+                    doesTeacherMatchSubject(t.subjects, sub.name, sub.code),
+                ) ||
+                allTeachers.find(
+                  (t) =>
+                    !isTeacherBusyAt(t.id, dayOfWeek, slotCfg.startTime, slotCfg.endTime) &&
+                    doesTeacherMatchSubject(t.subjects, sub.name, sub.code),
+                );
+
+          const subLower = sub.name.toLowerCase();
+          const weeklyUsed = weeklySubjectCounts.get(`${cls.id}::${subLower}`) || 0;
+          const dailyUsed = dailySubjectCounts.get(`${cls.id}::${dayOfWeek}::${subLower}`) || 0;
+          const adjacentSame =
+            prevPeriod?.subjectName.toLowerCase() === subLower ||
+            nextPeriod?.subjectName.toLowerCase() === subLower;
+
+          // Lower score is better: strongly prefer free matching teacher, non-consecutive subject, balanced week/day counts
+          const score =
+            (freeTeacher ? 0 : 1000) +
+            (adjacentSame ? 120 : 0) +
+            dailyUsed * 35 +
+            weeklyUsed * 10 +
+            ((cIdx + slotIdx) % Math.max(1, candidateSubjects.length));
+
+          if (!bestChoice || score < bestChoice.score) {
+            bestChoice = { sub, teacher: freeTeacher, score };
+          }
+        }
+
+        const pickedSub = bestChoice?.sub || candidateSubjects[0];
+        const pickedTeacher = bestChoice?.teacher;
+        if (pickedTeacher) {
+          usedTeacherSlots.push({
+            dayOfWeek,
+            startTime: slotCfg.startTime,
+            endTime: slotCfg.endTime,
+            teacherId: pickedTeacher.id,
+          });
+        }
+
+        const defaultRoom = cls.roomId ? roomMap.get(cls.roomId) : undefined;
+        const pickedRoom =
+          defaultRoom && !isRoomBusyAt(defaultRoom.id, dayOfWeek, slotCfg.startTime, slotCfg.endTime)
+            ? defaultRoom
+            : allRooms.find((r) => !isRoomBusyAt(r.id, dayOfWeek, slotCfg.startTime, slotCfg.endTime));
+        if (pickedRoom) {
+          usedRoomSlots.push({
+            dayOfWeek,
+            startTime: slotCfg.startTime,
+            endTime: slotCfg.endTime,
+            roomId: pickedRoom.id,
+          });
+        }
+
+        const filledItem: AiGeneratedPeriodItem = {
+          classId: cls.id,
+          className: cls.name.slice(0, 80),
+          dayOfWeek,
+          periodNumber,
+          startTime: slotCfg.startTime,
+          endTime: slotCfg.endTime,
+          isBreak: false,
+          subjectId: dedicatedSubs.length > 0 ? pickedSub.id : '',
+          subjectName: pickedSub.name.slice(0, 100),
+          teacherId: pickedTeacher?.id || '',
+          teacherName: (pickedTeacher?.name || '').slice(0, 120),
+          roomId: pickedRoom?.id || '',
+          roomName: (pickedRoom?.name || '').slice(0, 80),
+        };
+
+        seenClassDayPeriod.add(dedupeKey);
+        normalizedPeriods.push(filledItem);
+        periodLookupMap.set(dedupeKey, filledItem);
+        const subKey = pickedSub.name.toLowerCase();
+        weeklySubjectCounts.set(`${cls.id}::${subKey}`, (weeklySubjectCounts.get(`${cls.id}::${subKey}`) || 0) + 1);
+        dailySubjectCounts.set(
+          `${cls.id}::${dayOfWeek}::${subKey}`,
+          (dailySubjectCounts.get(`${cls.id}::${dayOfWeek}::${subKey}`) || 0) + 1,
+        );
+        autoFilledCount += 1;
+      }
+    }
+  }
+
   normalizedPeriods.sort(
     (a, b) =>
       a.className.localeCompare(b.className) ||
@@ -665,11 +879,17 @@ export async function generateAiTimetable(
       a.periodNumber - b.periodNumber,
   );
 
+  const baseSummary =
+    typeof parsed.summary === 'string' && parsed.summary.trim()
+      ? parsed.summary.trim()
+      : `Generated ${normalizedPeriods.length} conflict-checked teaching periods starting from Period 1 across ${targetClasses.length} ${targetClasses.length === 1 ? 'class' : 'classes'}.`;
+  const finalSummary =
+    autoFilledCount > 0
+      ? `${baseSummary} Completed ${autoFilledCount} period slot${autoFilledCount === 1 ? '' : 's'} so every day starts cleanly from Period 1.`
+      : baseSummary;
+
   return {
-    summary:
-      typeof parsed.summary === 'string' && parsed.summary.trim()
-        ? parsed.summary.trim().slice(0, 400)
-        : `Generated ${normalizedPeriods.length} conflict-checked teaching periods across ${targetClasses.length} ${targetClasses.length === 1 ? 'class' : 'classes'}.`,
+    summary: finalSummary.slice(0, 400),
     periods: normalizedPeriods,
   };
 }
