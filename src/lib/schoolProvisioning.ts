@@ -502,7 +502,7 @@ export async function provisionSchoolTenant(params: ProvisionSchoolParams): Prom
       schoolId,
       status: 'approved',
       schoolCode,
-      decisionNote: (params.decisionNote || `Approved by Main Head. Principal Code: ${principalCode}`).slice(0, 500),
+      decisionNote: (params.decisionNote || `Approved and provisioned. Principal Code: ${principalCode}`).slice(0, 500),
       applicantMessage: (
         params.decisionNote ||
         `Your school is active! Access Codes — ${codeSummaryText}. Sign in with your registered Principal email to manage your school.`

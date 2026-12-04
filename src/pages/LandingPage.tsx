@@ -36,8 +36,8 @@ import type { PlatformSettings } from '../types/models';
 
 const FAQS = [
   {
-    q: 'Is SJ Academia One completely free for schools?',
-    a: 'Yes. Every verified school receives 100% free unlimited access to all five role portals, attendance tracking, conflict-checked timetables, examinations, homework submissions, CSV imports, and analytics—with no paid tiers or hidden fees.',
+    q: 'Is SJ Academia One completely free for schools and institutes?',
+    a: 'Yes. Every verified school or institute receives 100% free unlimited access to all campus role portals, attendance tracking, conflict-checked timetables, examinations, homework submissions, CSV imports, and analytics—with no paid tiers or hidden fees.',
   },
   {
     q: 'How does SJ Academia One isolate data between independent schools?',
@@ -206,6 +206,14 @@ export default function LandingPage() {
                 >
                   Sign In
                 </Link>
+                <Link
+                  to="/register-institute"
+                  className={`nav-link-underline text-sm font-medium transition-colors whitespace-nowrap shrink-0 ${
+                    scrolled ? 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white' : 'text-blue-200 hover:text-white'
+                  }`}
+                >
+                  Register Institute
+                </Link>
                 <Button variant="primary" size="sm" onClick={() => navigate('/register-school')}>
                   Register School Free
                 </Button>
@@ -260,6 +268,9 @@ export default function LandingPage() {
                     Register School
                   </Button>
                 </div>
+                <Button variant="secondary" className="w-full" onClick={() => navigate('/register-institute')}>
+                  Register Institute Free
+                </Button>
               </div>
             </motion.div>
           )}
@@ -307,21 +318,21 @@ export default function LandingPage() {
               variants={getStaggerItemVariants(prefersReducedMotion, 10)}
               className="text-xs font-semibold text-yellow-300 tracking-wide mb-3.5"
             >
-              100% Free for All Schools · Main Head Verified · Strict Tenant Isolation
+              100% Free for Schools &amp; Institutes · Verified Onboarding · Strict Tenant Isolation
             </motion.p>
             <motion.h1
               variants={getStaggerItemVariants(prefersReducedMotion, 14)}
               className="font-display font-bold tracking-tight text-white text-balance leading-[1.08]"
               style={{ fontSize: 'clamp(2.35rem, 4.2vw, 3.65rem)' }}
             >
-              One unified platform connecting school leadership, teachers, and students.
+              One unified platform connecting institutional leadership, teachers, and students.
             </motion.h1>
             <motion.p
               variants={getStaggerItemVariants(prefersReducedMotion, 12)}
               className="mt-5 text-base sm:text-lg text-blue-100 leading-relaxed max-w-2xl"
             >
-              Register your school completely free, receive dedicated role-specific School Access Codes upon Main Head
-              approval, and run conflict-checked timetables, attendance, exams, and homework across five portals.
+              Register your school or institute completely free, receive dedicated role-specific Campus Access Codes upon
+              verification, and run conflict-checked timetables, attendance, exams, and homework across dedicated portals.
             </motion.p>
             <motion.div
               variants={getStaggerItemVariants(prefersReducedMotion, 10)}
@@ -330,6 +341,14 @@ export default function LandingPage() {
               <Button variant="primary" size="lg" onClick={() => navigate('/register-school')}>
                 Register Your School Free
                 <ArrowRight className="w-4 h-4" />
+              </Button>
+              <Button
+                variant="secondary"
+                size="lg"
+                className="!bg-white/10 !text-white !border-blue-300/50 hover:!bg-white/20"
+                onClick={() => navigate('/register-institute')}
+              >
+                Register as an Institute
               </Button>
               <Button
                 variant="secondary"
@@ -351,16 +370,16 @@ export default function LandingPage() {
               className="mt-10 pt-8 border-t border-blue-400/25 grid grid-cols-1 sm:grid-cols-3 gap-6 max-w-2xl"
             >
               <div>
-                <p className="text-xl font-bold font-display tabular-nums text-blue-300">5 Portals</p>
-                <p className="text-xs text-blue-100/80 mt-1">Email & Google auto-routing</p>
+                <p className="text-xl font-bold font-display tabular-nums text-blue-300">4 Campus Portals</p>
+                <p className="text-xs text-blue-100/80 mt-1">Email &amp; Google auto-routing</p>
               </div>
               <div>
                 <p className="text-xl font-bold font-display tabular-nums text-green-300">100% Free</p>
-                <p className="text-xs text-blue-100/80 mt-1">All modules included</p>
+                <p className="text-xs text-blue-100/80 mt-1">Schools &amp; Institutes included</p>
               </div>
               <div>
                 <p className="text-xl font-bold font-display tabular-nums text-yellow-300">Role Access Codes</p>
-                <p className="text-xs text-blue-100/80 mt-1">Auto-identifies school, role & class</p>
+                <p className="text-xs text-blue-100/80 mt-1">Auto-identifies campus, role &amp; class</p>
               </div>
             </motion.div>
           </motion.div>
@@ -476,20 +495,12 @@ export default function LandingPage() {
             initial="hidden"
             whileInView="visible"
             viewport={{ once: true, amount: 0.15 }}
-            className="mt-10 grid md:grid-cols-2 lg:grid-cols-5 gap-4"
+            className="mt-10 grid md:grid-cols-2 lg:grid-cols-4 gap-4"
           >
             {[
               {
-                role: 'Main Head',
-                scope: 'Platform Owner',
-                bar: 'bg-blue-600',
-                accent: 'text-blue-700',
-                check: 'text-blue-600',
-                items: ['Verify & approve schools', 'Issue unique School Codes', 'Change school passwords', 'Append-only audit logs'],
-              },
-              {
                 role: 'Principal',
-                scope: 'Single School Admin',
+                scope: 'Campus Administration',
                 bar: 'bg-red-600',
                 accent: 'text-red-700',
                 check: 'text-red-600',
@@ -561,8 +572,8 @@ export default function LandingPage() {
           className="mt-10 grid md:grid-cols-4 gap-5"
         >
           {[
-            { step: '01', bar: 'bg-blue-600', numColor: 'text-blue-600', title: 'Free 6-Step Application', desc: 'Submit institutional, GPS-verified campus address, Principal, and academic details to receive a trackable Application Number.' },
-            { step: '02', bar: 'bg-red-600', numColor: 'text-red-600', title: 'Main Head Approval', desc: 'Main Head verifies your school and auto-issues a unique School Code while enabling Principal Email & Google login.' },
+            { step: '01', bar: 'bg-blue-600', numColor: 'text-blue-600', title: 'Free 6-Step Application', desc: 'Submit School or Institute details, GPS-verified campus address, Principal, and academic structure to receive a trackable Application Number.' },
+            { step: '02', bar: 'bg-red-600', numColor: 'text-red-600', title: 'Platform Verification', desc: 'Our verification team approves your institution and auto-issues a unique Access Code while enabling Principal Email & Google login.' },
             { step: '03', bar: 'bg-yellow-400', numColor: 'text-yellow-600', title: 'Post-Approval Setup', desc: 'Principal configures classes, sections, campus rooms, and pre-registers staff & student email IDs.' },
             { step: '04', bar: 'bg-green-600', numColor: 'text-green-600', title: 'Smart Member Access', desc: 'Registered emails enter directly on sign-in; members enter their role access code to auto-identify school, role & class.' },
           ].map((item) => (
@@ -643,22 +654,22 @@ export default function LandingPage() {
           <div id="contact" className="lg:col-span-7 bg-[#F8FAFC] border border-slate-200 rounded-xl overflow-hidden">
             <div className="p-7">
             <h3 className="text-xl font-bold font-display text-[#0F295C]">
-              School Onboarding Enquiry
+              School &amp; Institute Onboarding Enquiry
             </h3>
             <p className="text-sm text-slate-600 mt-1">
-              Have questions before submitting your free school application? Send a message directly to the Main Head team.
+              Have questions before submitting your free school or institute application? Send a message directly to our onboarding team.
             </p>
 
             {settings.allowPublicRegistration === false ? (
               <div className="mt-6 p-5 bg-white border border-slate-200 rounded-lg text-sm text-slate-600">
-                Public school self-enquiries are currently paused by the platform administrator. Please contact{' '}
+                Public onboarding self-enquiries are currently paused by the platform administrator. Please contact{' '}
                 <span className="font-semibold text-slate-900">{settings.supportEmail}</span> directly.
               </div>
             ) : enquirySubmitted ? (
               <div className="mt-6 p-6 bg-green-50 border border-green-200 rounded-lg">
                 <p className="text-sm font-semibold text-green-900">Enquiry received</p>
                 <p className="text-sm text-green-800 mt-1">
-                  Thank you. Your school enquiry has been logged for review by the Main Head team.
+                  Thank you. Your onboarding enquiry has been logged for review by the platform administration team.
                 </p>
                 <Button
                   variant="secondary"
@@ -771,6 +782,7 @@ export default function LandingPage() {
           </div>
           <div className="flex flex-wrap items-center gap-6 text-xs">
             <Link to="/register-school" className="text-yellow-300 hover:text-yellow-200 font-medium transition-colors">Register School</Link>
+            <Link to="/register-institute" className="text-blue-200 hover:text-white font-medium transition-colors">Register Institute</Link>
             <Link to="/application-status" className="hover:text-white transition-colors">Track Application</Link>
             <a href="#features" className="hover:text-white transition-colors">Features</a>
             <Link to="/login" className="hover:text-white transition-colors">Sign In</Link>

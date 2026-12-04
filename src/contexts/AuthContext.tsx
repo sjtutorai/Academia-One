@@ -476,7 +476,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                 if (!cancelled) {
                   setActiveSchool(null);
                   setSchoolLoadError(
-                    'This school record is no longer available. It may have been removed or replaced by the Main Head administrator.',
+                    'This institution record is no longer available. It may have been removed or replaced by the platform administrator.',
                   );
                   setSchoolLoading(false);
                 }
@@ -509,7 +509,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                 } else {
                   setActiveSchool(null);
                   setSchoolLoadError(
-                    'This school record could not be found. It may have been removed by the Main Head administrator.',
+                    'This institution record could not be found. It may have been removed by the platform administrator.',
                   );
                   setSchoolLoading(false);
                 }

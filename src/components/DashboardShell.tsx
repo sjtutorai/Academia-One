@@ -266,7 +266,7 @@ export function DashboardShell({
                 navigate('/main-head/dashboard');
               }}
             >
-              Exit to Main Head
+              Exit Preview
             </Button>
           </div>
         )}

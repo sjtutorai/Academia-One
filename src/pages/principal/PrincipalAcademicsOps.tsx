@@ -543,15 +543,18 @@ export function PrincipalTimetableView({
             assignedClassIds: t.assignedClassIds || [],
             status: t.status,
           })),
-          rooms: rooms
-            .filter((r) => r.status === 'active' && r.available !== false)
-            .map((r) => ({
+          rooms: (() => {
+            const activeRooms = rooms.filter((r) => r.status === 'active' && r.available !== false);
+            const classrooms = activeRooms.filter((r) => !r.roomType || r.roomType === 'classroom');
+            const preferred = classrooms.length > 0 ? classrooms : activeRooms;
+            return preferred.map((r) => ({
               id: r.id,
               name: r.name,
               roomNumber: r.roomNumber,
               roomType: r.roomType,
               capacity: r.capacity,
-            })),
+            }));
+          })(),
           existingOtherClassPeriods,
           customInstructions: aiPreferences.trim(),
         }),
@@ -574,10 +577,16 @@ export function PrincipalTimetableView({
           roomId: string;
           roomName: string;
         }>;
-        error?: { status?: string; message?: string };
+        error?: { code?: number; status?: string; message?: string };
       };
 
       if (!res.ok) {
+        if (res.status === 503 || body?.error?.status === 'UNAVAILABLE') {
+          throw new Error(
+            body?.error?.message ||
+              'The AI timetable service is experiencing temporary high demand. Please wait a few seconds and try again.',
+          );
+        }
         throw new Error(body?.error?.message || `AI timetable service returned status ${res.status}.`);
       }
 

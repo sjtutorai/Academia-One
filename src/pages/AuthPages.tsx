@@ -297,10 +297,16 @@ export function SignInPage() {
               Create an Email & Password account
             </Link>
           </p>
-          <div className="mt-4 pt-4 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
-            <Link to="/register-school" className="hover:text-green-700 font-medium transition-colors">
-              Register Your School Free
-            </Link>
+          <div className="mt-4 pt-4 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
+            <div className="flex items-center gap-3">
+              <Link to="/register-school" className="hover:text-green-700 font-medium transition-colors">
+                Register School
+              </Link>
+              <span className="text-slate-300">·</span>
+              <Link to="/register-institute" className="hover:text-blue-700 font-medium transition-colors">
+                Register Institute
+              </Link>
+            </div>
             <Link to="/application-status" className="hover:text-blue-700 font-medium transition-colors">
               Track Application →
             </Link>

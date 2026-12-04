@@ -25,10 +25,33 @@ const app = getApps().length > 0 ? getApps()[0] : initializeApp(firebaseConfig);
 
 function createResilientFirestore(): Firestore {
   const transportSettings = {
-    experimentalAutoDetectLongPolling: true,
+    experimentalForceLongPolling: true,
     experimentalLongPollingOptions: { timeoutSeconds: 20 },
     ignoreUndefinedProperties: true,
   };
+
+  const inIframe = (() => {
+    try {
+      return typeof window !== 'undefined' && window.self !== window.top;
+    } catch {
+      return true;
+    }
+  })();
+
+  if (inIframe) {
+    try {
+      return initializeFirestore(
+        app,
+        {
+          ...transportSettings,
+          localCache: memoryLocalCache(),
+        },
+        firebaseConfig.firestoreDatabaseId,
+      );
+    } catch {
+      return getFirestore(app, firebaseConfig.firestoreDatabaseId);
+    }
+  }
 
   try {
     return initializeFirestore(

@@ -172,7 +172,7 @@ export default function PrincipalPortal() {
         <h2 className="text-lg font-bold font-display text-slate-900">School Workspace Unavailable</h2>
         <p className="text-sm text-slate-600 leading-relaxed">
           {schoolLoadError ||
-            'Your assigned school record could not be loaded. It may still be syncing or may have been removed by the Main Head administrator.'}
+            'Your assigned campus record could not be loaded. It may still be syncing or may have been removed by the platform administrator.'}
         </p>
       </div>
       <div className="flex flex-wrap items-center justify-center gap-2.5 pt-2">

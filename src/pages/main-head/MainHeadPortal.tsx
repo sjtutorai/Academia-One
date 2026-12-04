@@ -405,6 +405,7 @@ function MainHeadSchoolsView({
   const { pushToast } = useToast();
   const [subTab, setSubTab] = useState<'schools' | 'enquiries'>('schools');
   const [statusFilter, setStatusFilter] = useState<string>('all');
+  const [categoryFilter, setCategoryFilter] = useState<'all' | 'school' | 'institute'>('all');
   const [sortBy, setSortBy] = useState<'name' | 'students'>('name');
   const [page, setPage] = useState(1);
   const [modalOpen, setModalOpen] = useState(false);
@@ -436,11 +437,13 @@ function MainHeadSchoolsView({
   };
 
   const [form, setForm] = useState({
+    institutionCategory: 'school' as 'school' | 'institute',
     name: '',
     code: '',
     address: '',
     email: '',
     phone: '',
+    logoDataUrl: '',
     academicYear: '2026-2027',
     status: 'active' as School['status'],
     subscriptionPlanId: 'plan_standard',
@@ -455,6 +458,8 @@ function MainHeadSchoolsView({
     return schools
       .filter((s) => {
         if (statusFilter !== 'all' && s.status !== statusFilter) return false;
+        const cat = s.institutionCategory === 'institute' ? 'institute' : 'school';
+        if (categoryFilter !== 'all' && cat !== categoryFilter) return false;
         if (q && !`${s.name} ${s.code} ${s.principalName || ''} ${s.principalEmail || ''}`.toLowerCase().includes(q)) {
           return false;
         }
@@ -465,21 +470,23 @@ function MainHeadSchoolsView({
           ? a.name.localeCompare(b.name)
           : (b.studentCount || 0) - (a.studentCount || 0),
       );
-  }, [schools, statusFilter, globalSearch, sortBy]);
+  }, [schools, statusFilter, categoryFilter, globalSearch, sortBy]);
 
   const pageSize = 8;
   const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
   const paged = filtered.slice((page - 1) * pageSize, page * pageSize);
 
-  const openAddSchool = (prefill?: SchoolEnquiry) => {
+  const openAddSchool = (prefill?: SchoolEnquiry, defaultCategory: 'school' | 'institute' = 'school') => {
     setEditingSchool(null);
     setCodeManuallyEdited(false);
     setForm({
+      institutionCategory: defaultCategory,
       name: prefill?.schoolName || '',
       code: prefill ? deriveSchoolPrefix(prefill.schoolName) : '',
       address: '',
       email: prefill?.email || '',
       phone: prefill?.phone || '',
+      logoDataUrl: '',
       academicYear: '2026-2027',
       status: 'active',
       subscriptionPlanId: 'plan_free',
@@ -495,11 +502,13 @@ function MainHeadSchoolsView({
     setEditingSchool(s);
     setCodeManuallyEdited(true);
     setForm({
+      institutionCategory: s.institutionCategory === 'institute' ? 'institute' : 'school',
       name: s.name,
       code: s.code,
       address: s.address || '',
       email: s.email || '',
       phone: s.phone || '',
+      logoDataUrl: s.logoDataUrl || '',
       academicYear: s.academicYear,
       status: s.status,
       subscriptionPlanId: 'plan_free',
@@ -542,11 +551,13 @@ function MainHeadSchoolsView({
         const nextPrincipalName = form.principalName.trim() || editingSchool.principalName || `${trimmedName} Principal`;
         const nextPrincipalEmail = targetPrincipalEmail || editingSchool.principalEmail || '';
         await updateDoc(doc(db, 'schools', editingSchool.id), {
+          institutionCategory: form.institutionCategory,
           name: trimmedName.slice(0, 140),
           code: cleanCode.slice(0, 24),
           address: form.address.trim().slice(0, 300),
           email: cleanSchoolEmail.slice(0, 160),
           phone: form.phone.trim().slice(0, 32),
+          logoDataUrl: form.logoDataUrl.trim().slice(0, 200000),
           academicYear: (form.academicYear.trim() || '2026-2027').slice(0, 24),
           status: form.status,
           principalName: nextPrincipalName.slice(0, 120),
@@ -627,6 +638,8 @@ function MainHeadSchoolsView({
           address: form.address.trim(),
           schoolEmail: cleanSchoolEmail || effectivePrincipalEmail,
           schoolPhone: form.phone.trim(),
+          institutionCategory: form.institutionCategory,
+          logoDataUrl: form.logoDataUrl.trim(),
           principalName: effectivePrincipalName,
           principalEmail: effectivePrincipalEmail,
           principalUsername: safePrincipalUsername,
@@ -804,7 +817,7 @@ function MainHeadSchoolsView({
               subTab === 'schools' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600'
             }`}
           >
-            Registered Schools ({schools.length})
+            Registered Schools &amp; Institutes ({schools.length})
           </button>
           <button
             type="button"
@@ -817,10 +830,16 @@ function MainHeadSchoolsView({
           </button>
         </div>
 
-        <Button variant="primary" size="sm" onClick={() => openAddSchool()}>
-          <Plus className="w-4 h-4" />
-          Add School
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button variant="secondary" size="sm" onClick={() => openAddSchool(undefined, 'institute')}>
+            <Plus className="w-4 h-4" />
+            Add Institute
+          </Button>
+          <Button variant="primary" size="sm" onClick={() => openAddSchool(undefined, 'school')}>
+            <Plus className="w-4 h-4" />
+            Add School
+          </Button>
+        </div>
       </div>
 
       {subTab === 'schools' ? (
@@ -839,6 +858,19 @@ function MainHeadSchoolsView({
                   {st === 'all' ? 'All Statuses' : st.charAt(0).toUpperCase() + st.slice(1)}
                 </button>
               ))}
+              <span className="text-slate-300 hidden sm:inline">|</span>
+              {(['all', 'school', 'institute'] as const).map((cat) => (
+                <button
+                  key={cat}
+                  type="button"
+                  onClick={() => { setCategoryFilter(cat); setPage(1); }}
+                  className={`px-2.5 py-1.5 text-xs font-medium rounded-lg cursor-pointer ${
+                    categoryFilter === cat ? 'bg-teal-700 text-white' : 'text-slate-600 hover:bg-slate-100'
+                  }`}
+                >
+                  {cat === 'all' ? 'All Types' : cat === 'school' ? 'Schools' : 'Institutes'}
+                </button>
+              ))}
             </div>
             <div className="flex items-center gap-2 text-xs">
               <span className="text-slate-500">Sort by:</span>
@@ -847,7 +879,7 @@ function MainHeadSchoolsView({
                 onChange={(e) => setSortBy(e.target.value as 'name' | 'students')}
                 className="border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs bg-white"
               >
-                <option value="name">School Name</option>
+                <option value="name">Institution Name</option>
                 <option value="students">Student Count</option>
               </select>
             </div>
@@ -877,7 +909,18 @@ function MainHeadSchoolsView({
                   {paged.map((s) => (
                     <tr key={s.id} className="hover:bg-slate-50/70">
                       <td className="py-3 px-4">
-                        <p className="font-semibold text-slate-900">{s.name}</p>
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <p className="font-semibold text-slate-900">{s.name}</p>
+                          <span
+                            className={`px-1.5 py-0.5 rounded text-[10px] font-semibold uppercase tracking-wide ${
+                              s.institutionCategory === 'institute'
+                                ? 'bg-indigo-50 text-indigo-700 border border-indigo-200'
+                                : 'bg-slate-100 text-slate-600 border border-slate-200'
+                            }`}
+                          >
+                            {s.institutionCategory === 'institute' ? 'Institute' : 'School'}
+                          </span>
+                        </div>
                         <div className="flex flex-wrap items-center gap-2 mt-0.5 text-xs">
                           <span className="font-mono font-bold text-[#0F295C]">Code: {s.code}</span>
                           {s.activationCode && (
@@ -984,18 +1027,47 @@ function MainHeadSchoolsView({
         </div>
       )}
 
-      {/* Add / Edit School Modal */}
+      {/* Add / Edit School or Institute Modal */}
       <Modal
         open={modalOpen}
         onClose={() => setModalOpen(false)}
-        title={editingSchool ? `Edit ${editingSchool.name}` : 'Register New School'}
-        subtitle="Creates an isolated tenant school and optional initial Principal account (temporary credentials require replacement on login)."
+        title={
+          editingSchool
+            ? `Edit ${editingSchool.name}`
+            : form.institutionCategory === 'institute'
+              ? 'Register New Institute'
+              : 'Register New School'
+        }
+        subtitle="Creates an isolated tenant under Main Head management with optional initial Principal account."
         maxWidth="max-w-2xl"
       >
         <form onSubmit={handleSaveSchool} className="space-y-4">
+          <div className="inline-flex rounded-lg bg-slate-100 p-1 text-xs font-semibold">
+            <button
+              type="button"
+              onClick={() => setForm((prev) => ({ ...prev, institutionCategory: 'school' }))}
+              className={`px-3 py-1.5 rounded-md transition-colors cursor-pointer ${
+                form.institutionCategory === 'school' ? 'bg-[#0F295C] text-white shadow-xs' : 'text-slate-600'
+              }`}
+            >
+              School
+            </button>
+            <button
+              type="button"
+              onClick={() => setForm((prev) => ({ ...prev, institutionCategory: 'institute' }))}
+              className={`px-3 py-1.5 rounded-md transition-colors cursor-pointer ${
+                form.institutionCategory === 'institute' ? 'bg-[#0F295C] text-white shadow-xs' : 'text-slate-600'
+              }`}
+            >
+              Institute
+            </button>
+          </div>
+
           <div className="grid sm:grid-cols-3 gap-4">
             <div className="sm:col-span-2">
-              <label className="block text-xs font-medium text-slate-700 mb-1">School Name *</label>
+              <label className="block text-xs font-medium text-slate-700 mb-1">
+                {form.institutionCategory === 'institute' ? 'Institute Name *' : 'School Name *'}
+              </label>
               <input
                 type="text"
                 required
@@ -1008,12 +1080,12 @@ function MainHeadSchoolsView({
                     code: !editingSchool && !codeManuallyEdited ? deriveSchoolPrefix(nextName) : prev.code,
                   }));
                 }}
-                placeholder="Enter official school name"
+                placeholder={form.institutionCategory === 'institute' ? 'Enter official institute name' : 'Enter official school name'}
                 className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
               />
             </div>
             <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">3-Letter School Code *</label>
+              <label className="block text-xs font-medium text-slate-700 mb-1">3-Letter Code *</label>
               <input
                 type="text"
                 required
@@ -1022,7 +1094,7 @@ function MainHeadSchoolsView({
                   setCodeManuallyEdited(true);
                   setForm((prev) => ({ ...prev, code: sanitizeSchoolPrefix(e.target.value) }));
                 }}
-                placeholder="Enter school code"
+                placeholder="Enter code"
                 className="w-full px-3 py-2 text-sm font-mono uppercase border border-slate-300 rounded-lg"
               />
             </div>
@@ -1077,14 +1149,26 @@ function MainHeadSchoolsView({
             </div>
           </div>
 
-          <div>
-            <label className="block text-xs font-medium text-slate-700 mb-1">Campus Address</label>
-            <input
-              type="text"
-              value={form.address}
-              onChange={(e) => setForm({ ...form, address: e.target.value })}
-              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
-            />
+          <div className="grid sm:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1">Campus Address</label>
+              <input
+                type="text"
+                value={form.address}
+                onChange={(e) => setForm({ ...form, address: e.target.value })}
+                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1">Logo Link URL (Optional, kept as-is)</label>
+              <input
+                type="url"
+                value={form.logoDataUrl.startsWith('data:') ? '' : form.logoDataUrl}
+                onChange={(e) => setForm({ ...form, logoDataUrl: e.target.value })}
+                placeholder="https://example.com/logo.svg"
+                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+              />
+            </div>
           </div>
 
           <div className="pt-4 border-t border-slate-200 space-y-3">
@@ -1130,7 +1214,13 @@ function MainHeadSchoolsView({
           <div className="flex justify-end gap-3 pt-3">
             <Button type="button" variant="secondary" onClick={() => setModalOpen(false)}>Cancel</Button>
             <Button type="submit" variant="primary" disabled={saving}>
-              {saving ? 'Saving…' : editingSchool ? 'Save School' : 'Create School'}
+              {saving
+                ? 'Saving…'
+                : editingSchool
+                  ? 'Save Changes'
+                  : form.institutionCategory === 'institute'
+                    ? 'Create Institute'
+                    : 'Create School'}
             </Button>
           </div>
         </form>

@@ -149,7 +149,7 @@ export function MainHeadApplicationsView({
       const publicMsg =
         applicantMessage.trim() ||
         (nextStatus === 'under_review'
-          ? 'Your school application is currently being reviewed by the Main Head verification team.'
+          ? 'Your institution application is currently being reviewed by the platform verification team.'
           : nextStatus === 'withdrawn'
             ? 'This application has been marked withdrawn.'
             : '');
@@ -228,6 +228,7 @@ export function MainHeadApplicationsView({
         schoolEmail: selectedApp.schoolEmail,
         schoolPhone: selectedApp.schoolPhone,
         schoolType: selectedApp.institutionType,
+        institutionCategory: selectedApp.institutionCategory === 'institute' ? 'institute' : 'school',
         board: selectedApp.affiliationBoard,
         logoDataUrl: selectedApp.logoDataUrl,
         principalName: selectedApp.principalName,
@@ -331,9 +332,20 @@ export function MainHeadApplicationsView({
                         />
                       )}
                       <div>
-                        <p className="font-semibold text-slate-900">{app.schoolName}</p>
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <p className="font-semibold text-slate-900">{app.schoolName}</p>
+                          <span
+                            className={`px-1.5 py-0.5 rounded text-[10px] font-semibold uppercase tracking-wide ${
+                              app.institutionCategory === 'institute'
+                                ? 'bg-indigo-50 text-indigo-700 border border-indigo-200'
+                                : 'bg-slate-100 text-slate-600 border border-slate-200'
+                            }`}
+                          >
+                            {app.institutionCategory === 'institute' ? 'Institute' : 'School'}
+                          </span>
+                        </div>
                         <p className="text-xs text-slate-500">
-                          {app.affiliationBoard || app.institutionType || 'School'} · {[app.city, app.country].filter(Boolean).join(', ') || 'Location provided'}
+                          {app.affiliationBoard || app.institutionType || 'Institution'} · {[app.city, app.country].filter(Boolean).join(', ') || 'Location provided'}
                         </p>
                       </div>
                     </div>
@@ -412,10 +424,14 @@ export function MainHeadApplicationsView({
                   />
                 )}
                 <div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-2 flex-wrap">
                     <StatusText status={selectedApp.status} />
                     <span className="text-slate-300">·</span>
-                    <span className="text-xs text-slate-500">{selectedApp.institutionType || 'School'}</span>
+                    <span className="text-xs font-semibold text-indigo-700">
+                      {selectedApp.institutionCategory === 'institute' ? 'Institute' : 'School'}
+                    </span>
+                    <span className="text-slate-300">·</span>
+                    <span className="text-xs text-slate-500">{selectedApp.institutionType || 'Institution'}</span>
                   </div>
                   <p className="text-xs text-slate-600 mt-0.5">
                     {selectedApp.affiliationBoard || 'General Board'} · Est. {selectedApp.establishedYear || 'N/A'} · AY {selectedApp.academicYear}

@@ -65,14 +65,14 @@ export function getSchoolAccessMode(school: School | null): {
     return {
       canWrite: false,
       blocked: true,
-      bannerMessage: `School account "${school.name}" is currently ${school.status}. Contact platform support or your Main Head administrator to restore access.`,
+      bannerMessage: `Institution account "${school.name}" is currently ${school.status}. Contact platform support or your platform administrator to restore access.`,
     };
   }
   if (school.subscriptionStatus === 'grace_readonly' || school.subscriptionStatus === 'expired') {
     return {
       canWrite: false,
       blocked: false,
-      bannerMessage: `Subscription for ${school.name} is in read-only grace mode (${school.subscriptionStatus}). Existing records remain preserved; contact Main Head to renew.`,
+      bannerMessage: `Subscription for ${school.name} is in read-only grace mode (${school.subscriptionStatus}). Existing records remain preserved; contact platform support to renew.`,
     };
   }
   return { canWrite: true, bannerMessage: null, blocked: false };

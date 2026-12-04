@@ -165,12 +165,12 @@ export function PrincipalActivationGate({
     const expected = (school.activationCode || '').trim().toUpperCase();
 
     if (!entered) {
-      setActivationError('Enter the Main Head Activation Code provided when your school was registered.');
+      setActivationError('Enter the Platform Activation Code provided when your institution was registered.');
       return;
     }
 
     if (expected && entered !== expected) {
-      setActivationError('Invalid Activation Code. Confirm the exact code issued by the Main Head administrator.');
+      setActivationError('Invalid Activation Code. Confirm the exact code issued by the platform administrator.');
       return;
     }
 
@@ -660,14 +660,14 @@ export function PrincipalActivationGate({
               </div>
               <div>
                 <p className="text-xs font-semibold text-blue-700 uppercase tracking-wider">
-                  Main Head Activation Required
+                  Platform Activation Required
                 </p>
                 <h1 className="text-xl font-bold font-display text-slate-900 mt-0.5">
                   Activate {school.name}
                 </h1>
                 <p className="text-xs text-slate-500 mt-1 leading-relaxed">
-                  Your school was pre-registered by the platform Main Head. Enter the unique{' '}
-                  <strong>Main Head Activation Code</strong> provided to you, then complete your full school setup
+                  Your institution was pre-registered on SJ Academia One. Enter the unique{' '}
+                  <strong>Activation Code</strong> provided to you, then complete your full campus setup
                   (classes, rooms, coordinators, teachers, and students) to unlock your Principal Dashboard.
                 </p>
               </div>
@@ -679,21 +679,21 @@ export function PrincipalActivationGate({
                 {actor.displayName} · <span className="font-mono">{actor.email}</span>
               </p>
               <p className="text-slate-500">
-                School Code Prefix: <span className="font-mono font-bold text-slate-900">{effectivePrefix}</span>
+                Campus Code Prefix: <span className="font-mono font-bold text-slate-900">{effectivePrefix}</span>
               </p>
             </div>
 
             <form onSubmit={handleVerifyActivationCode} className="space-y-4">
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                  Main Head Activation Code *
+                  Platform Activation Code *
                 </label>
                 <input
                   type="text"
                   required
                   value={activationInput}
                   onChange={(e) => setActivationInput(e.target.value.toUpperCase())}
-                  placeholder="Enter Main Head activation code"
+                  placeholder="Enter activation code"
                   className="w-full px-4 py-3 text-base font-mono font-semibold tracking-wider uppercase border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
                 />
               </div>
@@ -853,20 +853,29 @@ export function PrincipalActivationGate({
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">School Logo (Optional, max 150 KB)</label>
-                  <label className="inline-flex items-center gap-2 px-3 py-2 text-xs font-medium border border-slate-300 rounded-lg cursor-pointer hover:bg-slate-50">
-                    <Upload className="w-3.5 h-3.5 text-slate-500" />
-                    {logoDataUrl ? 'Replace Logo' : 'Upload Logo'}
+                  <label className="block text-xs font-medium text-slate-700 mb-1">Logo Link URL or Upload (Optional)</label>
+                  <div className="flex items-center gap-2">
                     <input
-                      type="file"
-                      accept="image/png,image/jpeg,image/webp"
-                      className="hidden"
-                      onChange={(e) => {
-                        const f = e.target.files?.[0];
-                        if (f) handleLogoUpload(f);
-                      }}
+                      type="url"
+                      value={logoDataUrl.startsWith('data:') ? '' : logoDataUrl}
+                      onChange={(e) => setLogoDataUrl(e.target.value)}
+                      placeholder="https://example.com/logo.svg"
+                      className="flex-1 min-w-0 px-3 py-2 text-xs border border-slate-300 rounded-lg"
                     />
-                  </label>
+                    <label className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium border border-slate-300 rounded-lg cursor-pointer hover:bg-slate-50 shrink-0">
+                      <Upload className="w-3.5 h-3.5 text-slate-500" />
+                      {logoDataUrl ? 'Replace' : 'Upload'}
+                      <input
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        onChange={(e) => {
+                          const f = e.target.files?.[0];
+                          if (f) handleLogoUpload(f);
+                        }}
+                      />
+                    </label>
+                  </div>
                 </div>
               </div>
             </div>

@@ -120,6 +120,9 @@ export default function ApplicationStatusPage() {
             <Link to="/register-school" className="text-blue-100/80 hover:text-white font-medium">
               Register School
             </Link>
+            <Link to="/register-institute" className="text-blue-100/80 hover:text-white font-medium">
+              Register Institute
+            </Link>
             <Link to="/login" className="text-[#FACC15] hover:text-yellow-300 font-medium">
               Sign In
             </Link>
@@ -133,8 +136,8 @@ export default function ApplicationStatusPage() {
         </Link>
         <h1 className="text-2xl font-bold font-display text-slate-900 mt-2">Track Application Status</h1>
         <p className="text-sm text-slate-500 mt-1">
-          Enter your Application Number and registered email address to view live status for a School Registration
-          (<span className="font-mono text-xs">SCH-...</span>) or a School Member Join Request (
+          Enter your Application Number and registered email address to view live status for a School or Institute Registration
+          (<span className="font-mono text-xs">SCH-...</span>) or a Member Join Request (
           <span className="font-mono text-xs">JOIN-...</span>).
         </p>
 
@@ -220,7 +223,7 @@ export default function ApplicationStatusPage() {
                   <Clock className="w-3.5 h-3.5 text-teal-700" /> 2. Review
                 </p>
                 <p className="text-slate-600 mt-0.5">
-                  {record.type === 'school' ? 'Main Head check' : 'Principal review'}
+                  {record.type === 'school' ? 'Platform verification' : 'Principal review'}
                 </p>
               </div>
               <div
@@ -315,7 +318,7 @@ export default function ApplicationStatusPage() {
               <form onSubmit={handleResubmitInfo} className="p-4 rounded-xl bg-amber-50 border border-amber-200 space-y-3">
                 <p className="text-xs font-semibold text-amber-900">Additional Information Requested</p>
                 <p className="text-xs text-amber-800">
-                  Provide the requested clarification below to move your application back into Main Head review.
+                  Provide the requested clarification below to move your application back into verification review.
                 </p>
                 <textarea
                   required

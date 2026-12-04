@@ -105,6 +105,7 @@ interface RegistrationDraft {
   authorityRelationship: string;
   contactConsent: boolean;
   // Step 2
+  institutionCategory: 'school' | 'institute';
   schoolName: string;
   displayName: string;
   institutionType: string;
@@ -155,6 +156,7 @@ const INITIAL_DRAFT: RegistrationDraft = {
   preferredContactMethod: 'Email',
   authorityRelationship: '',
   contactConsent: false,
+  institutionCategory: 'school',
   schoolName: '',
   displayName: '',
   institutionType: 'Private',
@@ -200,7 +202,11 @@ const CLASS_PLAN_PRESETS: { label: string; grades: string[]; from: string; to: s
   { label: 'Class 1–12 (A–D)', grades: ['Class 1', 'Class 2', 'Class 3', 'Class 4', 'Class 5', 'Class 6', 'Class 7', 'Class 8', 'Class 9', 'Class 10', 'Class 11', 'Class 12'], from: 'A', to: 'D' },
 ];
 
-export default function SchoolRegistrationPage() {
+export default function SchoolRegistrationPage({
+  defaultCategory = 'school',
+}: {
+  defaultCategory?: 'school' | 'institute';
+} = {}) {
   const {
     firebaseUser,
     activeUser,
@@ -222,6 +228,7 @@ export default function SchoolRegistrationPage() {
   const [step, setStep] = useState(1);
   const [direction, setDirection] = useState(1);
   const [draft, setDraft] = useState<RegistrationDraft>(() => {
+    const baseCategory: 'school' | 'institute' = defaultCategory === 'institute' ? 'institute' : 'school';
     try {
       const saved =
         localStorage.getItem(DRAFT_STORAGE_KEY) ||
@@ -238,6 +245,15 @@ export default function SchoolRegistrationPage() {
         return {
           ...INITIAL_DRAFT,
           ...parsed,
+          institutionCategory: baseCategory,
+          institutionType:
+            baseCategory === 'institute' && (!parsed.institutionType || parsed.institutionType === 'Private')
+              ? 'Coaching / Training Institute'
+              : parsed.institutionType || INITIAL_DRAFT.institutionType,
+          affiliationBoard:
+            baseCategory === 'institute' && (!parsed.affiliationBoard || parsed.affiliationBoard === 'CBSE')
+              ? 'Autonomous / Private Institute'
+              : parsed.affiliationBoard || INITIAL_DRAFT.affiliationBoard,
           applicantPhone: sanitizePhoneDigits(parsed.applicantPhone || ''),
           schoolPhone: sanitizePhoneDigits(parsed.schoolPhone || ''),
           alternateContact: sanitizePhoneDigits(parsed.alternateContact || ''),
@@ -250,8 +266,44 @@ export default function SchoolRegistrationPage() {
     } catch {
       // ignore corrupted localStorage
     }
-    return INITIAL_DRAFT;
+    return {
+      ...INITIAL_DRAFT,
+      institutionCategory: baseCategory,
+      institutionType: baseCategory === 'institute' ? 'Coaching / Training Institute' : 'Private',
+      affiliationBoard: baseCategory === 'institute' ? 'Autonomous / Private Institute' : 'CBSE',
+    };
   });
+
+  useEffect(() => {
+    const nextCat: 'school' | 'institute' = defaultCategory === 'institute' ? 'institute' : 'school';
+    setDraft((prev) => {
+      if (prev.institutionCategory === nextCat) return prev;
+      return {
+        ...prev,
+        institutionCategory: nextCat,
+        institutionType:
+          nextCat === 'institute'
+            ? prev.institutionType === 'Private'
+              ? 'Coaching / Training Institute'
+              : prev.institutionType
+            : prev.institutionType === 'Coaching / Training Institute'
+              ? 'Private'
+              : prev.institutionType,
+        affiliationBoard:
+          nextCat === 'institute'
+            ? prev.affiliationBoard === 'CBSE'
+              ? 'Autonomous / Private Institute'
+              : prev.affiliationBoard
+            : prev.affiliationBoard === 'Autonomous / Private Institute'
+              ? 'CBSE'
+              : prev.affiliationBoard,
+      };
+    });
+  }, [defaultCategory]);
+
+  const isInstitute = draft.institutionCategory === 'institute';
+  const entityLabel = isInstitute ? 'Institute' : 'School';
+  const entityLabelLower = isInstitute ? 'institute' : 'school';
 
   // Step 5 Add-Class Row Picker state (choose, never free-type)
   const [newClassGrade, setNewClassGrade] = useState('Class 3');
@@ -414,19 +466,19 @@ export default function SchoolRegistrationPage() {
 
   const processLogoFile = (file: File | undefined) => {
     if (!file) return;
-    if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
-      setStepError('Logo must be a PNG, JPG, or WEBP image.');
+    if (!file.type.startsWith('image/')) {
+      setStepError('Logo must be a valid image file (SVG, PNG, JPG, or WEBP).');
       return;
     }
     if (file.size > 250 * 1024) {
-      setStepError('Please upload a compact school logo under 250 KB for fast verification.');
+      setStepError('Please upload a compact logo under 250 KB, or paste a direct Logo URL link below.');
       return;
     }
     const reader = new FileReader();
     reader.onload = () => {
       const result = typeof reader.result === 'string' ? reader.result : '';
       if (result.length > 480000) {
-        setStepError('Encoded logo is too large. Please upload a smaller image under 250 KB.');
+        setStepError('Encoded logo is too large. Please upload a smaller image or paste a direct Logo URL link.');
         return;
       }
       updateField('logoDataUrl', result);
@@ -687,10 +739,11 @@ export default function SchoolRegistrationPage() {
         authorityRelationship: truncateUtf8(draft.authorityRelationship, 200),
         applicantIsPrincipal: Boolean(draft.applicantIsPrincipal),
         contactVerified: true,
+        institutionCategory: draft.institutionCategory === 'institute' ? ('institute' as const) : ('school' as const),
         schoolName: safeSchoolName,
         displayName: truncateUtf8(draft.displayName || draft.schoolName, 200),
-        institutionType: truncateUtf8(draft.institutionType || 'Private', 64),
-        affiliationBoard: truncateUtf8(draft.affiliationBoard || 'CBSE', 120),
+        institutionType: truncateUtf8(draft.institutionType || (isInstitute ? 'Coaching / Training Institute' : 'Private'), 64),
+        affiliationBoard: truncateUtf8(draft.affiliationBoard || (isInstitute ? 'Autonomous / Private Institute' : 'CBSE'), 120),
         mediumOfInstruction: truncateUtf8(draft.mediumOfInstruction || 'English', 120),
         establishedYear: truncateUtf8(draft.establishedYear, 32),
         externalRecognitionCode: truncateUtf8(draft.externalRecognitionCode, 64),
@@ -717,13 +770,13 @@ export default function SchoolRegistrationPage() {
         principalName: safePrincipalName,
         principalEmail: safePrincipalEmail,
         principalPhone: sanitizePhoneDigits(String(effectivePrincipalPhone || '')),
-        principalDesignation: truncateUtf8(draft.principalDesignation || 'Principal', 120),
+        principalDesignation: truncateUtf8(draft.principalDesignation || (isInstitute ? 'Director / Principal' : 'Principal'), 120),
         authMethod: safeAuthMethod,
         requestedPlanId: 'plan_free',
         consentPolicyVersion: POLICY_VERSION,
         status: 'submitted' as const,
         internalNotes: '',
-        applicantMessage: 'Your school application has been received and queued for Main Head review.',
+        applicantMessage: `Your ${entityLabelLower} application has been received and queued for platform verification.`,
         decisionNote: '',
         approvedSchoolId: '',
         approvedSchoolCode: '',
@@ -733,7 +786,7 @@ export default function SchoolRegistrationPage() {
             at: submittedIso,
             actor: safeApplicantName,
             action: 'APPLICATION_SUBMITTED',
-            note: `Submitted free campus registration (${safeAuthMethod === 'google' ? 'Google Sign-In' : 'Email & Password'}).`,
+            note: `Submitted free ${entityLabelLower} registration (${safeAuthMethod === 'google' ? 'Google Sign-In' : 'Email & Password'}).`,
           },
         ],
         createdAt: now,
@@ -749,7 +802,7 @@ export default function SchoolRegistrationPage() {
         requestedRole: 'principal' as const,
         status: 'submitted' as const,
         schoolCode: '',
-        applicantMessage: 'Application received. Our Main Head administrator will review your school details shortly.',
+        applicantMessage: `Application received. Our platform verification team will review your ${entityLabelLower} details shortly.`,
         decisionNote: '',
         applicantResponseNote: '',
         submittedAt: truncateUtf8(submittedIso, 40),
@@ -774,7 +827,7 @@ export default function SchoolRegistrationPage() {
         principalEmail: safePrincipalEmail,
         applicantEmail: safeApplicantEmail,
       });
-      pushToast('success', `School application ${applicationNumber} submitted for Main Head review.`);
+      pushToast('success', `${entityLabel} application ${applicationNumber} submitted for verification.`);
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       console.error(
@@ -827,13 +880,13 @@ export default function SchoolRegistrationPage() {
               <CheckCircle2 className="w-5 h-5" />
             </motion.div>
           </div>
-          <p className="text-xs font-semibold text-teal-700">Application Submitted · Pending Main Head Review</p>
+          <p className="text-xs font-semibold text-teal-700">Application Submitted · Pending Platform Verification</p>
           <h1 className="text-2xl font-bold font-display text-slate-900 mt-1">
             {submittedRef.schoolName} application received
           </h1>
           <p className="text-sm text-slate-600 mt-2 leading-relaxed">
-            Your school tenant is queued for verification. Once approved by the Main Head, a unique{' '}
-            <strong>School Code</strong> will be auto-generated and full free Principal access for{' '}
+            Your {entityLabelLower} workspace is queued for verification. Once approved, a unique{' '}
+            <strong>{entityLabel} Code</strong> will be auto-generated and full free Principal access for{' '}
             <span className="font-mono text-xs text-slate-800">{submittedRef.principalEmail}</span> will be activated.
           </p>
 
@@ -884,7 +937,9 @@ export default function SchoolRegistrationPage() {
               <BrandLogo size="sm" tone="dark" />
             </Link>
             <span className="text-blue-400/60 hidden sm:inline">/</span>
-            <span className="text-xs text-blue-100 hidden sm:inline">Free School Registration</span>
+            <span className="text-xs text-blue-100 hidden sm:inline">
+              Free {entityLabel} Registration
+            </span>
           </div>
           <div className="flex items-center gap-4 text-xs">
             <Link to="/application-status" className="text-yellow-300 hover:text-yellow-200 font-medium transition-colors">
@@ -903,9 +958,11 @@ export default function SchoolRegistrationPage() {
             <Link to="/" className="inline-flex items-center gap-1.5 text-xs text-slate-500 hover:text-slate-900 transition-colors">
               <ArrowLeft className="w-3.5 h-3.5" /> Back to SJ Academia One
             </Link>
-            <h1 className="text-2xl font-bold font-display text-slate-900 mt-1">Register Your School</h1>
+            <h1 className="text-2xl font-bold font-display text-slate-900 mt-1">
+              {isInstitute ? 'Register as an Institute' : 'Register Your School'}
+            </h1>
             <p className="text-sm text-slate-500 mt-0.5">
-              100% free for every school. Sign in first, complete 6 quick steps, and receive your unique School Code upon Main Head approval.
+              100% free for every {entityLabelLower}. Sign in first, complete 6 quick steps, and receive your unique {entityLabel} Code upon platform verification.
             </p>
           </div>
           <Button variant="secondary" size="sm" onClick={handleSaveDraft} disabled={submitting}>
@@ -919,6 +976,50 @@ export default function SchoolRegistrationPage() {
               </>
             )}
           </Button>
+        </div>
+
+        {/* Registration Category Selector: School vs Institute */}
+        <div className="bg-white border border-slate-200 rounded-xl p-3.5 mb-5 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <p className="text-xs font-semibold text-slate-900">Registration Category</p>
+            <p className="text-[11px] text-slate-500">
+              Choose whether you are registering a K–12 School or an Institute (coaching center, college, training or skill institute).
+            </p>
+          </div>
+          <div className="inline-flex rounded-lg bg-slate-100 p-1 text-xs font-semibold">
+            <button
+              type="button"
+              onClick={() => {
+                setDraft((prev) => ({
+                  ...prev,
+                  institutionCategory: 'school',
+                  institutionType: prev.institutionType === 'Coaching / Training Institute' ? 'Private' : prev.institutionType,
+                  affiliationBoard: prev.affiliationBoard === 'Autonomous / Private Institute' ? 'CBSE' : prev.affiliationBoard,
+                }));
+              }}
+              className={`px-3.5 py-1.5 rounded-md transition-colors cursor-pointer ${
+                !isInstitute ? 'bg-[#0F295C] text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              Register as a School
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setDraft((prev) => ({
+                  ...prev,
+                  institutionCategory: 'institute',
+                  institutionType: prev.institutionType === 'Private' ? 'Coaching / Training Institute' : prev.institutionType,
+                  affiliationBoard: prev.affiliationBoard === 'CBSE' ? 'Autonomous / Private Institute' : prev.affiliationBoard,
+                }));
+              }}
+              className={`px-3.5 py-1.5 rounded-md transition-colors cursor-pointer ${
+                isInstitute ? 'bg-[#0F295C] text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              Register as an Institute
+            </button>
+          </div>
         </div>
 
         {/* Stepper & Animated Progress Bar */}
@@ -1368,22 +1469,21 @@ export default function SchoolRegistrationPage() {
                 <>
                   <div>
                     <h2 className="text-lg font-bold font-display text-slate-900">
-                      Step 2 — School Basic Information
+                      Step 2 — {entityLabel} Basic Information
                     </h2>
                     <p className="text-xs text-slate-500 mt-0.5">
-                      Provide institutional identity details. Your platform School Code will be auto-generated upon Main
-                      Head approval.
+                      Provide institutional identity details. Your platform {entityLabel} Code will be auto-generated upon verification approval.
                     </p>
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div>
                       <label className="block text-xs font-semibold text-slate-700 mb-1">
-                        Official Registered School Name *
+                        Official Registered {entityLabel} Name *
                       </label>
                       <input
                         value={draft.schoolName}
                         onChange={(e) => updateField('schoolName', e.target.value)}
-                        placeholder="St. Xavier Preparatory Academy"
+                        placeholder={isInstitute ? 'Apex Science & Coding Institute' : 'St. Xavier Preparatory Academy'}
                         className="w-full text-sm border border-slate-300 rounded-lg px-3.5 py-2.5 transition-colors focus:outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-500/15"
                       />
                     </div>
@@ -1392,37 +1492,67 @@ export default function SchoolRegistrationPage() {
                       <input
                         value={draft.displayName}
                         onChange={(e) => updateField('displayName', e.target.value)}
-                        placeholder="St. Xavier Prep"
+                        placeholder={isInstitute ? 'Apex Institute' : 'St. Xavier Prep'}
                         className="w-full text-sm border border-slate-300 rounded-lg px-3.5 py-2.5 transition-colors focus:outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-500/15"
                       />
                     </div>
                     <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">School Type *</label>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">{entityLabel} Type *</label>
                       <select
                         value={draft.institutionType}
                         onChange={(e) => updateField('institutionType', e.target.value)}
                         className="w-full text-sm border border-slate-300 rounded-lg px-3.5 py-2.5 bg-white transition-colors focus:outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-500/15"
                       >
-                        <option value="Private">Private</option>
-                        <option value="Government">Government</option>
-                        <option value="Aided">Aided</option>
-                        <option value="International">International</option>
-                        <option value="Other">Other</option>
+                        {isInstitute ? (
+                          <>
+                            <option value="Coaching / Training Institute">Coaching / Training Institute</option>
+                            <option value="Junior / Degree College">Junior / Degree College</option>
+                            <option value="Polytechnic / Vocational">Polytechnic / Vocational</option>
+                            <option value="Skill / Test Prep Center">Skill / Test Prep Center</option>
+                            <option value="Private">Private</option>
+                            <option value="Government">Government</option>
+                            <option value="Other">Other</option>
+                          </>
+                        ) : (
+                          <>
+                            <option value="Private">Private</option>
+                            <option value="Government">Government</option>
+                            <option value="Aided">Aided</option>
+                            <option value="International">International</option>
+                            <option value="Other">Other</option>
+                          </>
+                        )}
                       </select>
                     </div>
                     <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">Board / Affiliation *</label>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">
+                        {isInstitute ? 'University / Affiliation / Body *' : 'Board / Affiliation *'}
+                      </label>
                       <select
                         value={draft.affiliationBoard}
                         onChange={(e) => updateField('affiliationBoard', e.target.value)}
                         className="w-full text-sm border border-slate-300 rounded-lg px-3.5 py-2.5 bg-white transition-colors focus:outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-500/15"
                       >
-                        <option value="CBSE">CBSE</option>
-                        <option value="ICSE">ICSE</option>
-                        <option value="State Board">State Board</option>
-                        <option value="IB">International Baccalaureate (IB)</option>
-                        <option value="Cambridge / IGCSE">Cambridge / IGCSE</option>
-                        <option value="Other">Other</option>
+                        {isInstitute ? (
+                          <>
+                            <option value="Autonomous / Private Institute">Autonomous / Private Institute</option>
+                            <option value="University / UGC">University / UGC</option>
+                            <option value="AICTE">AICTE</option>
+                            <option value="NSDC / Skill Council">NSDC / Skill Council</option>
+                            <option value="State Board">State Board</option>
+                            <option value="CBSE">CBSE</option>
+                            <option value="Other">Other</option>
+                          </>
+                        ) : (
+                          <>
+                            <option value="CBSE">CBSE</option>
+                            <option value="ICSE">ICSE</option>
+                            <option value="State Board">State Board</option>
+                            <option value="IB">International Baccalaureate (IB)</option>
+                            <option value="Cambridge / IGCSE">Cambridge / IGCSE</option>
+                            <option value="Other">Other</option>
+                          </>
+                        )}
                       </select>
                     </div>
                     <div>
@@ -1444,69 +1574,91 @@ export default function SchoolRegistrationPage() {
                       />
                     </div>
                     <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">School Website (Optional)</label>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">{entityLabel} Website (Optional)</label>
                       <input
                         value={draft.website}
                         onChange={(e) => updateField('website', e.target.value)}
-                        placeholder="https://school.edu"
+                        placeholder={isInstitute ? 'https://institute.edu' : 'https://school.edu'}
                         className="w-full text-sm border border-slate-300 rounded-lg px-3.5 py-2.5 transition-colors focus:outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-500/15"
                       />
                     </div>
                     <div>
                       <label className="block text-xs font-semibold text-slate-700 mb-1">
-                        Government / Board Recognition Number (Optional)
+                        Government / Registration Number (Optional)
                       </label>
                       <input
                         value={draft.externalRecognitionCode}
                         onChange={(e) => updateField('externalRecognitionCode', e.target.value)}
-                        placeholder="External affiliation number"
+                        placeholder="External affiliation or registration number"
                         className="w-full text-sm border border-slate-300 rounded-lg px-3.5 py-2.5 transition-colors focus:outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-500/15"
                       />
                     </div>
                   </div>
 
-                  {/* Logo Drag & Drop Upload Zone */}
-                  <div
-                    onDragOver={(e) => {
-                      e.preventDefault();
-                      setIsDraggingLogo(true);
-                    }}
-                    onDragLeave={() => setIsDraggingLogo(false)}
-                    onDrop={(e) => {
-                      e.preventDefault();
-                      setIsDraggingLogo(false);
-                      processLogoFile(e.dataTransfer.files?.[0]);
-                    }}
-                    className={`border-2 border-dashed rounded-xl p-4 flex flex-wrap items-center justify-between gap-4 transition-colors duration-150 ${
-                      isDraggingLogo
-                        ? 'border-teal-500 bg-teal-50/70'
-                        : 'border-slate-300 bg-slate-50/70 hover:border-slate-400'
-                    }`}
-                  >
-                    <div className="flex items-center gap-3">
-                      {draft.logoDataUrl ? (
-                        <img
-                          src={draft.logoDataUrl}
-                          alt="School logo preview"
-                          className="w-12 h-12 rounded-lg object-cover border border-slate-200 bg-white"
-                        />
-                      ) : (
-                        <div className="w-12 h-12 rounded-lg bg-white border border-slate-200 flex items-center justify-center text-slate-400">
-                          <Upload className="w-5 h-5" />
-                        </div>
-                      )}
-                      <div>
-                        <p className="text-xs font-semibold text-slate-900">
-                          {draft.logoFileName ? `Uploaded: ${draft.logoFileName}` : 'School Crest / Logo (Optional)'}
-                        </p>
-                        <p className="text-[11px] text-slate-500">Drag & drop or choose PNG, JPG, or WEBP up to 250 KB</p>
-                      </div>
+                  {/* Logo Link URL (Preserved As-Is) or Optional File Upload */}
+                  <div className="space-y-3">
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">
+                        {entityLabel} Logo Link URL (Optional — kept as-is without converting format)
+                      </label>
+                      <input
+                        type="url"
+                        value={draft.logoDataUrl.startsWith('data:') ? '' : draft.logoDataUrl}
+                        onChange={(e) => {
+                          updateField('logoDataUrl', e.target.value);
+                          updateField('logoFileName', '');
+                        }}
+                        placeholder="https://example.com/logo.svg or direct image link"
+                        className="w-full text-sm border border-slate-300 rounded-lg px-3.5 py-2.5 transition-colors focus:outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-500/15"
+                      />
                     </div>
-                    <label className="inline-flex items-center gap-2 px-3 py-2 text-xs font-medium bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition-colors cursor-pointer">
-                      <Upload className="w-3.5 h-3.5" />
-                      {draft.logoDataUrl ? 'Replace Logo' : 'Upload Logo'}
-                      <input type="file" accept="image/png,image/jpeg,image/webp" onChange={handleLogoUpload} className="hidden" />
-                    </label>
+
+                    <div
+                      onDragOver={(e) => {
+                        e.preventDefault();
+                        setIsDraggingLogo(true);
+                      }}
+                      onDragLeave={() => setIsDraggingLogo(false)}
+                      onDrop={(e) => {
+                        e.preventDefault();
+                        setIsDraggingLogo(false);
+                        processLogoFile(e.dataTransfer.files?.[0]);
+                      }}
+                      className={`border-2 border-dashed rounded-xl p-4 flex flex-wrap items-center justify-between gap-4 transition-colors duration-150 ${
+                        isDraggingLogo
+                          ? 'border-teal-500 bg-teal-50/70'
+                          : 'border-slate-300 bg-slate-50/70 hover:border-slate-400'
+                      }`}
+                    >
+                      <div className="flex items-center gap-3">
+                        {draft.logoDataUrl ? (
+                          <img
+                            src={draft.logoDataUrl}
+                            alt={`${entityLabel} logo preview`}
+                            className="w-12 h-12 rounded-lg object-contain border border-slate-200 bg-white p-0.5"
+                          />
+                        ) : (
+                          <div className="w-12 h-12 rounded-lg bg-white border border-slate-200 flex items-center justify-center text-slate-400">
+                            <Upload className="w-5 h-5" />
+                          </div>
+                        )}
+                        <div>
+                          <p className="text-xs font-semibold text-slate-900">
+                            {draft.logoFileName
+                              ? `Uploaded: ${draft.logoFileName}`
+                              : draft.logoDataUrl && !draft.logoDataUrl.startsWith('data:')
+                                ? 'Using Direct Logo Link'
+                                : `Or Upload ${entityLabel} Crest / Logo (Optional)`}
+                          </p>
+                          <p className="text-[11px] text-slate-500">Drag &amp; drop or choose an image file up to 250 KB</p>
+                        </div>
+                      </div>
+                      <label className="inline-flex items-center gap-2 px-3 py-2 text-xs font-medium bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition-colors cursor-pointer">
+                        <Upload className="w-3.5 h-3.5" />
+                        {draft.logoDataUrl ? 'Replace Logo' : 'Upload Logo'}
+                        <input type="file" accept="image/*" onChange={handleLogoUpload} className="hidden" />
+                      </label>
+                    </div>
                   </div>
                 </>
               )}
@@ -1645,7 +1797,7 @@ export default function SchoolRegistrationPage() {
                       Step 4 — Principal Details & Portal Access
                     </h2>
                     <p className="text-xs text-slate-500 mt-0.5">
-                      Once Main Head approves your school, this Principal email will automatically unlock the Principal Portal via either Email & Password or Google Sign-In.
+                      Once your {entityLabelLower} is approved, this Principal email will automatically unlock the Principal Portal via either Email &amp; Password or Google Sign-In.
                     </p>
                   </div>
 
@@ -2103,7 +2255,7 @@ export default function SchoolRegistrationPage() {
                       Step 6 — Review, Consent & Submission
                     </h2>
                     <p className="text-xs text-slate-500 mt-0.5">
-                      Verify every section before submitting to Main Head. Click Edit on any block to adjust details
+                      Verify every section before submitting for platform verification. Click Edit on any block to adjust details
                       without losing your entries.
                     </p>
                   </div>
@@ -2137,9 +2289,9 @@ export default function SchoolRegistrationPage() {
                       },
                       {
                         stepNum: 2,
-                        title: 'School Profile',
+                        title: `${entityLabel} Profile`,
                         lines: [
-                          `${draft.schoolName} (${draft.institutionType} · ${draft.affiliationBoard})`,
+                          `${draft.schoolName} (${entityLabel} · ${draft.institutionType} · ${draft.affiliationBoard})`,
                           `Medium: ${draft.mediumOfInstruction || 'English'} · Est. ${draft.establishedYear || '—'}`,
                         ],
                       },
@@ -2211,7 +2363,7 @@ export default function SchoolRegistrationPage() {
                       <Link to="/privacy" target="_blank" className="text-teal-700 underline">
                         Privacy Policy
                       </Link>{' '}
-                      (Policy v{POLICY_VERSION}), and understand that school activation requires Main Head approval.
+                      (Policy v{POLICY_VERSION}), and understand that {entityLabelLower} activation requires platform verification approval.
                     </span>
                   </label>
                 </>
@@ -2246,7 +2398,7 @@ export default function SchoolRegistrationPage() {
               </Button>
             ) : (
               <Button variant="primary" loading={submitting} onClick={handleFinalSubmit}>
-                {submitting ? 'Submitting Application…' : 'Submit School Application'}
+                {submitting ? 'Submitting Application…' : `Submit ${entityLabel} Application`}
               </Button>
             )}
           </div>
