@@ -1141,6 +1141,79 @@ function PrincipalTeachersView({
         ]),
       ).filter(Boolean);
 
+      const ensureSubjectsForAssignedClasses = async (
+        teacherId: string,
+        teacherDisplayName: string,
+        baseSelectedIds: string[],
+      ): Promise<string[]> => {
+        const resultIds = new Set<string>(baseSelectedIds);
+        if (subjectsList.length === 0 || finalAssignedClassIds.length === 0) {
+          return Array.from(resultIds);
+        }
+
+        const explicitClassIds = new Set(
+          subjects
+            .filter((s) => resultIds.has(s.id))
+            .map((s) => s.classId),
+        );
+
+        for (const classId of finalAssignedClassIds) {
+          const cls = classes.find((c) => c.id === classId);
+          if (!cls) continue;
+
+          // Link any unassigned matching subject in this assigned class
+          const unassignedMatches = subjects.filter(
+            (s) =>
+              s.status !== 'archived' &&
+              s.classId === classId &&
+              !s.teacherId &&
+              doesTeacherMatchSubject(subjectsList, s.name, s.code),
+          );
+          unassignedMatches.forEach((s) => resultIds.add(s.id));
+
+          // If this class has no explicitly checked subject slots for this teacher yet,
+          // auto-create missing subject records for the teacher's specialties (up to 5 specialties)
+          if (!explicitClassIds.has(classId) && subjectsList.length <= 5) {
+            for (const rawSubName of subjectsList) {
+              const subName = rawSubName.trim().slice(0, 100);
+              if (!subName) continue;
+              const alreadyExistsInClass = subjects.some(
+                (s) =>
+                  s.status !== 'archived' &&
+                  s.classId === classId &&
+                  doesTeacherMatchSubject([subName], s.name, s.code),
+              );
+              if (alreadyExistsInClass) continue;
+
+              const newSubId = generateId('sub');
+              const subCode = `${
+                subName
+                  .replace(/[^A-Za-z]/g, '')
+                  .slice(0, 4)
+                  .toUpperCase() || 'SUB'
+              }-${cls.code}`.slice(0, 24);
+              await setDoc(doc(db, 'subjects', newSubId), {
+                id: newSubId,
+                schoolId,
+                name: subName,
+                code: subCode,
+                classId: cls.id,
+                className: cls.name.slice(0, 80),
+                teacherId,
+                teacherName: teacherDisplayName,
+                status: 'active',
+                createdBy: actor.uid,
+                createdAt: serverTimestamp(),
+                updatedAt: serverTimestamp(),
+              }).catch(() => undefined);
+              resultIds.add(newSubId);
+            }
+          }
+        }
+
+        return Array.from(resultIds);
+      };
+
       if (editing) {
         const cleanAccess = (editing.accessCode || '').trim().toUpperCase();
         const immutableStaffId =
@@ -1150,21 +1223,10 @@ function PrincipalTeachersView({
               ? editing.staffId
               : computeNextTeacherCode();
 
-        // Also auto-link any unassigned matching subjects inside newly assigned classes
-        const autoMatchedSubjectIds =
-          subjectsList.length > 0 && finalAssignedClassIds.length > 0
-            ? subjects
-                .filter(
-                  (s) =>
-                    s.status !== 'archived' &&
-                    !s.teacherId &&
-                    finalAssignedClassIds.includes(s.classId) &&
-                    doesTeacherMatchSubject(subjectsList, s.name, s.code),
-                )
-                .map((s) => s.id)
-            : [];
-        const combinedSelectedSubjectIds = Array.from(
-          new Set([...selectedSubjectIds, ...autoMatchedSubjectIds]),
+        const combinedSelectedSubjectIds = await ensureSubjectsForAssignedClasses(
+          editing.id,
+          cleanName,
+          selectedSubjectIds,
         );
 
         await updateDoc(doc(db, 'teachers', editing.id), {
@@ -1230,7 +1292,7 @@ function PrincipalTeachersView({
             classId: primaryCls?.id || '',
             section: primaryCls?.section || '',
             assignedClassIds: finalAssignedClassIds,
-            assignedSubjectIds: selectedSubjectIds.slice(0, 50),
+            assignedSubjectIds: combinedSelectedSubjectIds.slice(0, 50),
             updatedAt: serverTimestamp(),
           }).catch(() => undefined);
         }
@@ -1256,6 +1318,12 @@ function PrincipalTeachersView({
           cleanEmail,
           form.tempPassword.trim() || `Teach#${Math.random().toString(36).slice(2, 9)}`,
         );
+        const combinedNewSubjectIds = await ensureSubjectsForAssignedClasses(
+          id,
+          cleanName,
+          selectedSubjectIds,
+        );
+
         await setDoc(doc(db, 'users', prov.uid), {
           uid: prov.uid,
           username: cleanEmail.split('@')[0].slice(0, 64),
@@ -1270,27 +1338,12 @@ function PrincipalTeachersView({
           classId: primaryCls?.id || '',
           section: primaryCls?.section || '',
           assignedClassIds: finalAssignedClassIds,
-          assignedSubjectIds: selectedSubjectIds.slice(0, 50),
+          assignedSubjectIds: combinedNewSubjectIds.slice(0, 50),
           coordinatorPermissions: {},
           isDemo: false,
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
-        const autoMatchedSubjectIds =
-          subjectsList.length > 0 && finalAssignedClassIds.length > 0
-            ? subjects
-                .filter(
-                  (s) =>
-                    s.status !== 'archived' &&
-                    !s.teacherId &&
-                    finalAssignedClassIds.includes(s.classId) &&
-                    doesTeacherMatchSubject(subjectsList, s.name, s.code),
-                )
-                .map((s) => s.id)
-            : [];
-        const combinedNewSubjectIds = Array.from(
-          new Set([...selectedSubjectIds, ...autoMatchedSubjectIds]),
-        );
 
         await setDoc(doc(db, 'teachers', id), {
           id,
@@ -1312,11 +1365,14 @@ function PrincipalTeachersView({
           updatedAt: serverTimestamp(),
         });
         for (const subId of combinedNewSubjectIds) {
-          await updateDoc(doc(db, 'subjects', subId), {
-            teacherId: id,
-            teacherName: cleanName,
-            updatedAt: serverTimestamp(),
-          }).catch(() => undefined);
+          const existingSub = subjects.find((s) => s.id === subId);
+          if (existingSub && (existingSub.teacherId !== id || existingSub.teacherName !== cleanName)) {
+            await updateDoc(doc(db, 'subjects', subId), {
+              teacherId: id,
+              teacherName: cleanName,
+              updatedAt: serverTimestamp(),
+            }).catch(() => undefined);
+          }
         }
         await upsertEmailDirectoryEntry({
           email: cleanEmail,
@@ -1614,6 +1670,7 @@ function PrincipalTeachersView({
             classes={classes}
             subjects={subjects}
             editingTeacherId={editing?.id}
+            teacherSubjectNames={form.subjectsCsv.split(',').map((s) => s.trim()).filter(Boolean)}
             selectedSubjectIds={selectedSubjectIds}
             onChangeSubjectIds={setSelectedSubjectIds}
             selectedClassIds={form.assignedClassIds}

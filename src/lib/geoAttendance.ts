@@ -43,6 +43,27 @@ export function parseHHMMToMinutes(hhmm?: string): number | null {
   return hh * 60 + mm;
 }
 
+/**
+ * Converts a school-day bell time ("HH:MM") into chronological minutes since midnight.
+ * Schools do not hold regular classes between 01:00 AM and 06:59 AM, so times like
+ * "01:15" or "03:20" entered from 12-hour pickers are normalized to afternoon PM
+ * (13:15, 15:20) so Period 5..8 never sort before Period 1 (e.g. 08:30 or 10:00).
+ */
+export function normalizeSchoolDayMinutes(hhmm?: string): number | null {
+  const mins = parseHHMMToMinutes(hhmm);
+  if (mins === null) return null;
+  if (mins >= 60 && mins < 7 * 60) {
+    return mins + 12 * 60;
+  }
+  return mins;
+}
+
+export function normalizeSchoolDayHHMM(hhmm?: string): string {
+  const mins = normalizeSchoolDayMinutes(hhmm);
+  if (mins === null) return (hhmm || '').trim();
+  return formatMinutesAsHHMM(mins);
+}
+
 export function formatHHMMTo12Hour(hhmm?: string): string {
   const mins = parseHHMMToMinutes(hhmm);
   if (mins === null) return hhmm || '—';
@@ -51,6 +72,11 @@ export function formatHHMMTo12Hour(hhmm?: string): string {
   const suffix = h24 >= 12 ? 'PM' : 'AM';
   const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
   return `${String(h12).padStart(2, '0')}:${String(m).padStart(2, '0')} ${suffix}`;
+}
+
+export function formatSchoolDayTime12Hour(hhmm?: string): string {
+  const normalized = normalizeSchoolDayHHMM(hhmm);
+  return formatHHMMTo12Hour(normalized);
 }
 
 export interface TeacherAttendanceWindowStatus {
@@ -134,22 +160,41 @@ export function evaluateTeacherAttendanceWindow(
 }
 
 /**
- * Normalizes a schedule so teaching periods are strictly numbered 1..N
- * and dedicated Break/Recess slots always have periodNumber: 0 and isBreak: true
- * (breaks NEVER consume a teaching period number).
+ * Normalizes a schedule so teaching periods are strictly numbered 1..N,
+ * dedicated Break/Recess slots always have periodNumber: 0 and isBreak: true,
+ * and afternoon 12-hour times (e.g. "01:15" after "12:40") are normalized to 24-hour ("13:15").
  */
 export function normalizePeriodSchedule(slots: PeriodTimingSlot[]): PeriodTimingSlot[] {
   let teachingCounter = 0;
   let breakCounter = 0;
+  let prevEndMins: number | null = null;
+
   return slots.map((slot) => {
+    const rawStart = slot.startTime || (slot.isBreak ? '10:40' : '08:30');
+    const rawEnd = slot.endTime || (slot.isBreak ? '11:00' : '09:15');
+
+    let startMins = normalizeSchoolDayMinutes(rawStart);
+    if (startMins !== null && prevEndMins !== null && startMins < prevEndMins && startMins + 12 * 60 >= prevEndMins && startMins + 12 * 60 < 24 * 60) {
+      startMins += 12 * 60;
+    }
+
+    let endMins = normalizeSchoolDayMinutes(rawEnd);
+    if (endMins !== null && startMins !== null && endMins <= startMins && endMins + 12 * 60 > startMins && endMins + 12 * 60 < 24 * 60) {
+      endMins += 12 * 60;
+    }
+
+    const normalizedStart = startMins !== null ? formatMinutesAsHHMM(startMins) : rawStart;
+    const normalizedEnd = endMins !== null ? formatMinutesAsHHMM(endMins) : rawEnd;
+    if (endMins !== null) prevEndMins = endMins;
+
     if (slot.isBreak) {
       breakCounter += 1;
       return {
         id: slot.id || `brk_${breakCounter}`,
         periodNumber: 0,
         label: (slot.label || 'Short Break / Recess').slice(0, 40),
-        startTime: slot.startTime || '10:40',
-        endTime: slot.endTime || '11:00',
+        startTime: normalizedStart,
+        endTime: normalizedEnd,
         isBreak: true,
       };
     }
@@ -160,11 +205,66 @@ export function normalizePeriodSchedule(slots: PeriodTimingSlot[]): PeriodTiming
       id: slot.id || `per_${teachingCounter}`,
       periodNumber: teachingCounter,
       label: (!rawLabel || isGenericPeriod ? `Period ${teachingCounter}` : rawLabel).slice(0, 40),
-      startTime: slot.startTime || '08:30',
-      endTime: slot.endTime || '09:15',
+      startTime: normalizedStart,
+      endTime: normalizedEnd,
       isBreak: false,
     };
   });
+}
+
+/**
+ * Compares two timetable slots so teaching periods always display strictly from Period 1..N
+ * in configured schedule order (never letting afternoon 12-hr strings like "01:15" sort before Period 1).
+ */
+export function compareTimetablePeriods(
+  a: { isBreak?: boolean; periodNumber: number; startTime?: string; subjectName?: string },
+  b: { isBreak?: boolean; periodNumber: number; startTime?: string; subjectName?: string },
+  periodSchedule?: PeriodTimingSlot[],
+): number {
+  const normalizedSchedule =
+    periodSchedule && periodSchedule.length > 0 ? normalizePeriodSchedule(periodSchedule) : null;
+
+  const rankWithSchedule = (
+    p: { isBreak?: boolean; periodNumber: number; startTime?: string; subjectName?: string },
+  ): number => {
+    const pNum = Number(p.periodNumber) || 0;
+    const normStart = normalizeSchoolDayHHMM(p.startTime);
+
+    if (normalizedSchedule) {
+      if (!p.isBreak && pNum > 0) {
+        const idx = normalizedSchedule.findIndex((s) => !s.isBreak && s.periodNumber === pNum);
+        if (idx >= 0) return idx * 10;
+      }
+      if (p.isBreak) {
+        const cleanLabel = (p.subjectName || '').trim().toLowerCase();
+        const idx = normalizedSchedule.findIndex(
+          (s) =>
+            s.isBreak &&
+            (s.startTime === normStart ||
+              s.startTime === p.startTime ||
+              (cleanLabel && s.label.toLowerCase() === cleanLabel)),
+        );
+        if (idx >= 0) return idx * 10;
+      }
+    }
+
+    // Without a matching bell schedule, sort chronologically using school-day minutes
+    // (01:00..06:59 treated as 13:00..18:59 PM) so P1..P4, Breaks, and P5..P8 stay in true day order.
+    const schoolMins = normalizeSchoolDayMinutes(p.startTime);
+    if (schoolMins !== null) {
+      return schoolMins;
+    }
+    if (!p.isBreak && pNum > 0) {
+      return 2000 + pNum * 10;
+    }
+    return 99999;
+  };
+
+  return (
+    rankWithSchedule(a) - rankWithSchedule(b) ||
+    (normalizeSchoolDayMinutes(a.startTime) ?? 9999) - (normalizeSchoolDayMinutes(b.startTime) ?? 9999) ||
+    (Number(a.periodNumber) || 0) - (Number(b.periodNumber) || 0)
+  );
 }
 
 /**

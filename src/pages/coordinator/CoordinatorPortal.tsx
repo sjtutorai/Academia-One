@@ -32,6 +32,7 @@ import {
   serverTimestamp,
 } from 'firebase/firestore';
 import { db, generateId, handleFirestoreError, OperationType, formatFirestoreDate } from '../../lib/firebase';
+import { compareTimetablePeriods } from '../../lib/geoAttendance';
 import { getSchoolAccessMode, detectExamConflicts } from '../../lib/permissions';
 import { exportToCsv } from '../../lib/csv';
 import { recordAuditLog } from '../../lib/audit';
@@ -930,7 +931,7 @@ function CoordinatorScheduleExamsView({
             {DAYS.slice(0, 5).map((day) => {
               const periods = data.timetable
                 .filter((p) => p.classId === activeClassId && p.dayOfWeek === day)
-                .sort((a, b) => a.startTime.localeCompare(b.startTime) || a.periodNumber - b.periodNumber);
+                .sort((a, b) => compareTimetablePeriods(a, b));
               return (
                 <div key={day} className="bg-white border border-slate-200 rounded-xl p-4">
                   <h3 className="text-xs font-bold text-slate-900 uppercase tracking-wider pb-2.5 border-b border-slate-100">

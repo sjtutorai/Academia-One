@@ -1,5 +1,5 @@
 import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
-import { doesTeacherMatchSubject } from '../src/lib/subjectMatching.ts';
+import { doesTeacherMatchSubject, normalizeSubjectToken } from '../src/lib/subjectMatching.ts';
 
 export interface AiTimetableSlotInput {
   periodNumber: number;
@@ -54,6 +54,11 @@ export interface AiTimetableBusySlotInput {
   roomId?: string;
 }
 
+export interface AiWeeklySubjectQuotaInput {
+  subjectName: string;
+  periodsPerWeek: number;
+}
+
 export interface AiTimetableRequestPayload {
   schoolName?: string;
   workingDays: string[];
@@ -63,6 +68,7 @@ export interface AiTimetableRequestPayload {
   teachers: AiTimetableTeacherInput[];
   rooms: AiTimetableRoomInput[];
   existingOtherClassPeriods?: AiTimetableBusySlotInput[];
+  weeklySubjectQuotas?: AiWeeklySubjectQuotaInput[];
   customInstructions?: string;
 }
 
@@ -99,14 +105,45 @@ export class AiTimetableHttpError extends Error {
 }
 
 const VALID_DAYS = new Set(['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']);
-const TIMETABLE_MODELS = ['gemini-4-hydrogen', 'gemini-3.1-flash-lite'] as const;
+const TIMETABLE_MODELS = [
+  { name: 'gemini-3.1-flash-lite', thinkingLevel: ThinkingLevel.MINIMAL },
+  { name: 'gemini-4-hydrogen', thinkingLevel: ThinkingLevel.LOW },
+] as const;
 
-function timesOverlap(s1: string, e1: string, s2: string, e2: string): boolean {
-  return s1 < e2 && s2 < e1;
+function parseHHMMToMinutes(hhmm?: string): number | null {
+  if (!hhmm) return null;
+  const match = /^(\d{1,2}):(\d{2})$/.exec(hhmm.trim());
+  if (!match) return null;
+  const hh = Number(match[1]);
+  const mm = Number(match[2]);
+  if (!Number.isFinite(hh) || !Number.isFinite(mm) || hh < 0 || hh > 23 || mm < 0 || mm > 59) {
+    return null;
+  }
+  return hh * 60 + mm;
 }
 
-function normalizeKey(value: string): string {
-  return value.toLowerCase().replace(/[^a-z0-9]/g, '');
+function normalizeSchoolDayMinutes(hhmm?: string): number | null {
+  const mins = parseHHMMToMinutes(hhmm);
+  if (mins === null) return null;
+  return mins >= 60 && mins < 7 * 60 ? mins + 12 * 60 : mins;
+}
+
+function formatMinutesAsHHMM(totalMinutes: number): string {
+  const clamped = ((totalMinutes % 1440) + 1440) % 1440;
+  const hh = Math.floor(clamped / 60);
+  const mm = clamped % 60;
+  return `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
+}
+
+function timesOverlap(s1: string, e1: string, s2: string, e2: string): boolean {
+  const a1 = normalizeSchoolDayMinutes(s1);
+  const b1 = normalizeSchoolDayMinutes(e1);
+  const a2 = normalizeSchoolDayMinutes(s2);
+  const b2 = normalizeSchoolDayMinutes(e2);
+  if (a1 !== null && b1 !== null && a2 !== null && b2 !== null) {
+    return a1 < b2 && a2 < b1;
+  }
+  return s1 < e2 && s2 < e1;
 }
 
 function extractJsonText(raw: string): string {
@@ -146,12 +183,26 @@ function getGeminiClient(): GoogleGenAI {
 }
 
 function isTransientHighDemandError(msg: string): boolean {
-  return /500|502|503|504|UNAVAILABLE|INTERNAL|high demand|overloaded|temporarily|timeout|ECONNRESET|ETIMEDOUT|fetch failed|network/i.test(
+  return /500|502|503|504|UNAVAILABLE|INTERNAL|high demand|overloaded|temporarily|timeout|timed out|ECONNRESET|ETIMEDOUT|fetch failed|network|aborted/i.test(
     msg,
   );
 }
 
-async function callWithRetry<T>(fn: () => Promise<T>, maxAttempts = 3): Promise<T> {
+async function withTimeout<T>(promise: Promise<T>, timeoutMs: number, label: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error(`${label} timed out after ${timeoutMs}ms`)), timeoutMs);
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+async function callWithRetry<T>(fn: () => Promise<T>, maxAttempts = 2): Promise<T> {
   let lastError: unknown;
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     try {
@@ -160,67 +211,17 @@ async function callWithRetry<T>(fn: () => Promise<T>, maxAttempts = 3): Promise<
       lastError = err;
       const msg = err instanceof Error ? err.message : String(err);
       if (!isTransientHighDemandError(msg) || attempt === maxAttempts) break;
-      const backoffMs = 800 * Math.pow(2, attempt - 1);
+      const backoffMs = 500 * attempt;
       await new Promise((resolve) => setTimeout(resolve, backoffMs));
     }
   }
   throw lastError;
 }
 
-function resolveDayOfWeek(raw: unknown, workingDays: string[]): string | null {
-  if (typeof raw === 'number' && Number.isInteger(raw)) {
-    if (raw >= 1 && raw <= workingDays.length) return workingDays[raw - 1];
-    return null;
-  }
-  if (typeof raw !== 'string') return null;
-  const trimmed = raw.trim();
-  if (!trimmed) return null;
-  if (workingDays.includes(trimmed)) return trimmed;
-
-  const lower = trimmed.toLowerCase();
-  const exactCi = workingDays.find((d) => d.toLowerCase() === lower);
-  if (exactCi) return exactCi;
-
-  const alpha = lower.replace(/[^a-z]/g, '');
-  if (alpha.length >= 2) {
-    const prefixMatch = workingDays.find((d) => d.toLowerCase().startsWith(alpha.slice(0, 3)));
-    if (prefixMatch) return prefixMatch;
-  }
-
-  const asNum = Number.parseInt(trimmed, 10);
-  if (Number.isInteger(asNum) && asNum >= 1 && asNum <= workingDays.length) {
-    return workingDays[asNum - 1];
-  }
-  return null;
-}
-
-function resolvePeriodNumber(
-  raw: unknown,
-  slotByPeriodNumber: Map<number, AiTimetableSlotInput>,
-  teachingSlots: AiTimetableSlotInput[],
-): AiTimetableSlotInput | null {
-  if (typeof raw === 'number' && Number.isFinite(raw)) {
-    const n = Math.round(raw);
-    const direct = slotByPeriodNumber.get(n);
-    if (direct) return direct;
-  }
-  if (typeof raw === 'string') {
-    const trimmed = raw.trim();
-    const directNum = Number(trimmed);
-    if (Number.isFinite(directNum) && slotByPeriodNumber.has(Math.round(directNum))) {
-      return slotByPeriodNumber.get(Math.round(directNum)) || null;
-    }
-    const digitMatch = /(\d{1,2})/.exec(trimmed);
-    if (digitMatch) {
-      const parsed = Number.parseInt(digitMatch[1], 10);
-      if (slotByPeriodNumber.has(parsed)) {
-        return slotByPeriodNumber.get(parsed) || null;
-      }
-    }
-    const byLabel = teachingSlots.find((s) => s.label.toLowerCase() === trimmed.toLowerCase());
-    if (byLabel) return byLabel;
-  }
-  return null;
+interface ResolvedCandidateSubject {
+  sub: AiTimetableSubjectInput;
+  key: string;
+  weeklyQuota: number | null; // null = Auto, 0 = Skip, >=1 = exact weekly periods
 }
 
 export async function generateAiTimetable(
@@ -229,20 +230,57 @@ export async function generateAiTimetable(
   const workingDays = Array.isArray(payload.workingDays)
     ? payload.workingDays.filter((d) => typeof d === 'string' && VALID_DAYS.has(d))
     : [];
-  const targetClasses = Array.isArray(payload.targetClasses) ? payload.targetClasses.slice(0, 25) : [];
-  const allSubjects = Array.isArray(payload.subjects) ? payload.subjects.slice(0, 200) : [];
+  const targetClasses = Array.isArray(payload.targetClasses) ? payload.targetClasses.slice(0, 30) : [];
+  const allSubjects = Array.isArray(payload.subjects) ? payload.subjects.slice(0, 400) : [];
   const allTeachers = Array.isArray(payload.teachers)
-    ? payload.teachers.filter((t) => t && t.id && t.name && t.status !== 'inactive').slice(0, 150)
+    ? payload.teachers.filter((t) => t && t.id && t.name && t.status !== 'inactive').slice(0, 200)
     : [];
   const rawRooms = Array.isArray(payload.rooms) ? payload.rooms.slice(0, 100) : [];
   const classroomOnly = rawRooms.filter((r) => !r.roomType || r.roomType === 'classroom');
   const allRooms = classroomOnly.length > 0 ? classroomOnly : rawRooms;
   const rawSchedule = Array.isArray(payload.periodSchedule) ? payload.periodSchedule : [];
+  let prevSlotEndMins: number | null = null;
   const teachingSlots = rawSchedule
     .filter((s) => s && !s.isBreak && Number(s.periodNumber) >= 1 && Number(s.periodNumber) <= 12)
-    .sort((a, b) => Number(a.periodNumber) - Number(b.periodNumber));
+    .sort((a, b) => Number(a.periodNumber) - Number(b.periodNumber))
+    .map((slot, idx) => {
+      let sMins = normalizeSchoolDayMinutes(slot.startTime);
+      if (sMins !== null && prevSlotEndMins !== null && sMins < prevSlotEndMins && sMins + 720 >= prevSlotEndMins && sMins + 720 < 1440) {
+        sMins += 720;
+      }
+      let eMins = normalizeSchoolDayMinutes(slot.endTime);
+      if (eMins !== null && sMins !== null && eMins <= sMins && eMins + 720 > sMins && eMins + 720 < 1440) {
+        eMins += 720;
+      }
+      if (eMins !== null) prevSlotEndMins = eMins;
+      return {
+        ...slot,
+        // Guarantee teaching period numbers always start strictly at 1 (1..N)
+        // and afternoon 12-hour strings (e.g. "01:15") normalize to 24-hour ("13:15")
+        periodNumber: idx + 1,
+        startTime: sMins !== null ? formatMinutesAsHHMM(sMins) : slot.startTime,
+        endTime: eMins !== null ? formatMinutesAsHHMM(eMins) : slot.endTime,
+      };
+    });
   const busyOtherSlots = Array.isArray(payload.existingOtherClassPeriods)
-    ? payload.existingOtherClassPeriods.slice(0, 400)
+    ? payload.existingOtherClassPeriods.slice(0, 600)
+    : [];
+
+  const weeklyQuotas: AiWeeklySubjectQuotaInput[] = Array.isArray(payload.weeklySubjectQuotas)
+    ? payload.weeklySubjectQuotas
+        .filter(
+          (q) =>
+            q &&
+            typeof q.subjectName === 'string' &&
+            q.subjectName.trim().length > 0 &&
+            typeof q.periodsPerWeek === 'number' &&
+            Number.isFinite(q.periodsPerWeek) &&
+            q.periodsPerWeek >= 0,
+        )
+        .map((q) => ({
+          subjectName: q.subjectName.trim().slice(0, 100),
+          periodsPerWeek: Math.min(60, Math.round(q.periodsPerWeek)),
+        }))
     : [];
 
   if (workingDays.length === 0) {
@@ -268,106 +306,185 @@ export async function generateAiTimetable(
 
   const ai = getGeminiClient();
 
-  const classMap = new Map(targetClasses.map((c) => [c.id, c]));
-  const subjectMap = new Map(allSubjects.map((s) => [s.id, s]));
   const teacherMap = new Map(allTeachers.map((t) => [t.id, t]));
   const roomMap = new Map(allRooms.map((r) => [r.id, r]));
-  const slotByPeriodNumber = new Map(teachingSlots.map((s) => [Number(s.periodNumber), s]));
+  const totalWeeklySlotsPerClass = workingDays.length * teachingSlots.length;
 
-  const resolveTargetClass = (rawClassId: unknown, rawClassName?: unknown): AiTimetableClassInput | null => {
-    const idStr = typeof rawClassId === 'string' ? rawClassId.trim() : '';
-    const nameStr = typeof rawClassName === 'string' ? rawClassName.trim() : '';
-
-    if (idStr && classMap.has(idStr)) return classMap.get(idStr) || null;
-
-    const candidates = [idStr, nameStr].filter(Boolean);
-    for (const candidate of candidates) {
-      const lower = candidate.toLowerCase();
-      const norm = normalizeKey(candidate);
-      const found = targetClasses.find(
-        (c) =>
-          c.id.toLowerCase() === lower ||
-          c.code.toLowerCase() === lower ||
-          c.name.toLowerCase() === lower ||
-          (norm.length > 0 && (normalizeKey(c.code) === norm || normalizeKey(c.name) === norm)),
-      );
-      if (found) return found;
-    }
-
-    if (targetClasses.length === 1) {
-      return targetClasses[0];
-    }
-    return null;
+  const findWeeklyQuotaForSubject = (subName: string, subCode?: string): number | null => {
+    if (weeklyQuotas.length === 0) return null;
+    const exact = weeklyQuotas.find((q) => q.subjectName.toLowerCase() === subName.toLowerCase());
+    if (exact) return exact.periodsPerWeek;
+    const normMatch = weeklyQuotas.find(
+      (q) =>
+        normalizeSubjectToken(q.subjectName) === normalizeSubjectToken(subName) ||
+        doesTeacherMatchSubject([q.subjectName], subName, subCode),
+    );
+    return normMatch ? normMatch.periodsPerWeek : null;
   };
 
-  const customInstructions =
-    typeof payload.customInstructions === 'string' ? payload.customInstructions.trim().slice(0, 500) : '';
+  // Fallback global unique subjects when a class has no dedicated subjects or assigned teachers
+  const fallbackSubjectsFromTeachers: AiTimetableSubjectInput[] = [];
+  if (allSubjects.length === 0) {
+    const seenSubNames = new Set<string>();
+    for (const tch of allTeachers) {
+      for (const sName of tch.subjects || []) {
+        const clean = sName.trim();
+        if (!clean) continue;
+        const key = clean.toLowerCase();
+        if (seenSubNames.has(key)) continue;
+        seenSubNames.add(key);
+        fallbackSubjectsFromTeachers.push({
+          id: '',
+          name: clean,
+          code: '',
+          classId: '',
+          teacherId: tch.id,
+          teacherName: tch.name,
+        });
+      }
+    }
+  }
 
-  const requiredPeriodNumbers = teachingSlots.map((s) => Number(s.periodNumber));
+  const buildCandidatesForClass = (cls: AiTimetableClassInput): ResolvedCandidateSubject[] => {
+    const dedicatedSubs = allSubjects.filter((s) => s.classId === cls.id);
+    const classAssignedTeachers = allTeachers.filter(
+      (t) => Array.isArray(t.assignedClassIds) && t.assignedClassIds.includes(cls.id),
+    );
+
+    const merged: AiTimetableSubjectInput[] = [...dedicatedSubs];
+    for (const tch of classAssignedTeachers) {
+      for (const sName of tch.subjects || []) {
+        const clean = sName.trim();
+        if (!clean) continue;
+        const alreadyIn = merged.some((existing) =>
+          doesTeacherMatchSubject([clean], existing.name, existing.code),
+        );
+        if (!alreadyIn) {
+          merged.push({
+            id: '',
+            name: clean,
+            code: '',
+            classId: cls.id,
+            className: cls.name,
+            teacherId: tch.id,
+            teacherName: tch.name,
+          });
+        }
+      }
+    }
+
+    const baseList =
+      merged.length > 0
+        ? merged
+        : allSubjects.length > 0
+          ? Array.from(new Map(allSubjects.map((s) => [s.name.toLowerCase(), s])).values())
+          : fallbackSubjectsFromTeachers.length > 0
+            ? fallbackSubjectsFromTeachers
+            : [{ id: '', name: 'General Study', code: '', classId: cls.id, teacherId: '', teacherName: '' }];
+
+    const resolved: ResolvedCandidateSubject[] = baseList.map((sub) => ({
+      sub,
+      key: normalizeSubjectToken(sub.name) || sub.name.toLowerCase(),
+      weeklyQuota: findWeeklyQuotaForSubject(sub.name, sub.code),
+    }));
+
+    // Exclude explicitly 0-period subjects unless every subject was set to 0
+    const nonZero = resolved.filter((r) => r.weeklyQuota !== 0);
+    return nonZero.length > 0 ? nonZero : resolved;
+  };
+
+  const classCandidatesList = targetClasses.map((cls) => buildCandidatesForClass(cls));
+
+  // Precompute preferred teacher per (class, candidateSubject) for compact prompt hints
+  const getPreferredTeacherForCandidate = (
+    cls: AiTimetableClassInput,
+    sub: AiTimetableSubjectInput,
+  ): AiTimetableTeacherInput | undefined => {
+    if (sub.teacherId && teacherMap.has(sub.teacherId)) return teacherMap.get(sub.teacherId);
+    if (sub.teacherName) {
+      const byName = allTeachers.find((t) => t.name.toLowerCase() === sub.teacherName!.toLowerCase());
+      if (byName) return byName;
+    }
+    return (
+      allTeachers.find(
+        (t) =>
+          Array.isArray(t.assignedClassIds) &&
+          t.assignedClassIds.includes(cls.id) &&
+          doesTeacherMatchSubject(t.subjects, sub.name, sub.code),
+      ) ||
+      allTeachers.find(
+        (t) =>
+          (!Array.isArray(t.assignedClassIds) || t.assignedClassIds.length === 0) &&
+          doesTeacherMatchSubject(t.subjects, sub.name, sub.code),
+      )
+    );
+  };
+
+  // Compact teacher index (only teachers referenced by target classes)
+  const teacherShortTag = new Map<string, string>();
+  let tTagCounter = 0;
+  const getTeacherTag = (tid?: string): string => {
+    if (!tid) return '';
+    let existing = teacherShortTag.get(tid);
+    if (!existing) {
+      existing = `T${tTagCounter++}`;
+      teacherShortTag.set(tid, existing);
+    }
+    return existing;
+  };
+
+  const compactClassesPrompt = targetClasses.map((cls, cIdx) => ({
+    c: cIdx,
+    name: cls.code || cls.name,
+    subs: classCandidatesList[cIdx].map((cand, sIdx) => {
+      const prefTch = getPreferredTeacherForCandidate(cls, cand.sub);
+      const entry: { s: number; name: string; t?: string; wk?: number } = {
+        s: sIdx,
+        name: cand.sub.name,
+      };
+      if (prefTch) entry.t = getTeacherTag(prefTch.id);
+      if (cand.weeklyQuota !== null) entry.wk = cand.weeklyQuota;
+      return entry;
+    }),
+  }));
+
+  // Map existing busy slots for ONLY the teachers used in targetClasses into compact [teacherTag, dayIdx, slotIdx]
+  const compactBusyTeachers: Array<[string, number, number]> = [];
+  for (const b of busyOtherSlots) {
+    if (!b.teacherId || !teacherShortTag.has(b.teacherId)) continue;
+    const dIdx = workingDays.indexOf(b.dayOfWeek);
+    if (dIdx < 0) continue;
+    const tTag = teacherShortTag.get(b.teacherId)!;
+    for (let sIdx = 0; sIdx < teachingSlots.length; sIdx += 1) {
+      if (timesOverlap(teachingSlots[sIdx].startTime, teachingSlots[sIdx].endTime, b.startTime, b.endTime)) {
+        compactBusyTeachers.push([tTag, dIdx, sIdx]);
+      }
+    }
+  }
+
+  const customInstructions =
+    typeof payload.customInstructions === 'string' ? payload.customInstructions.trim().slice(0, 400) : '';
 
   const systemInstruction = [
-    'You are an expert school academic timetable scheduler for SJ Academia One.',
-    'Generate a clean, balanced, conflict-free weekly timetable using ONLY the provided classes, subjects, teachers, rooms, working days, and teaching period numbers.',
-    'Hard scheduling rules:',
-    '1. Never schedule breaks or periodNumber 0 — ONLY schedule the provided teaching period numbers (1..N). Breaks are added separately.',
-    '2. ALWAYS start scheduling from Period 1 (the very first teaching period) through the last teaching period in ascending order (1, 2, 3, ..., N) for every workingDay and every target class. NEVER skip morning Periods 1..6 or jump directly to Period 7.',
-    '3. Never assign the same teacher to two different classes on the same dayOfWeek and periodNumber (or overlapping with busyOtherClassPeriods). If one teacher is busy during Period 1 in another class, schedule a different subject whose teacher IS free in Period 1 — never omit Period 1.',
-    '4. Never assign the same room to two different classes on the same dayOfWeek and periodNumber (or overlapping with busyOtherClassPeriods).',
-    '5. For each class, use the subjects whose classId matches that class and the teacherId already assigned to that subject. Also honor teachers whose assignedClassIds includes that classId paired with their listed subjects. If a class has no dedicated subjects, pick appropriate subjects from the teachers assigned to that class or from the provided subjects list.',
-    '6. Distribute subjects evenly across the week, avoid scheduling the same subject in consecutive periods when possible, and balance daily teacher workload.',
-    '7. Always copy the EXACT classId, subjectId, teacherId, roomId, dayOfWeek (exact full day name like "Monday"), and integer periodNumber from the input JSON. Never invent fake IDs.',
-    `8. Every target class on every workingDay MUST include every periodNumber in [${requiredPeriodNumbers.join(', ')}].`,
+    'You are a fast, exact school timetable scheduler.',
+    'Return ONLY JSON matching the schema.',
+    'Output format: schedules array has one item per class c (0..C-1).',
+    `Each item has days: an array of exactly ${workingDays.length} arrays (one per working day).`,
+    `Each day array has exactly ${teachingSlots.length} integers representing subject indices s from that class's subs list, strictly in order from Period 1 (index 0) to Period ${teachingSlots.length} (index ${teachingSlots.length - 1}).`,
+    'Rules:',
+    '1. If a subject has "wk" (weekly periods quota), schedule that exact subject index s EXACTLY wk times across the entire week for that class.',
+    '2. Fill remaining slots evenly with subjects that do not have "wk".',
+    '3. Avoid scheduling the same teacher tag "t" in two different classes at the same (dayIndex, periodIndex), and avoid busyTeachers [t, dayIndex, periodIndex].',
+    '4. Avoid consecutive identical subjects in a day when possible.',
+    '5. Keep summary to 1 concise sentence.',
   ].join('\n');
 
-  const promptData = {
-    schoolName: (payload.schoolName || 'School').slice(0, 120),
-    workingDays,
-    requiredPeriodNumbers,
-    teachingPeriods: teachingSlots.map((s) => ({
-      periodNumber: Number(s.periodNumber),
-      label: s.label,
-      startTime: s.startTime,
-      endTime: s.endTime,
-    })),
-    targetClasses: targetClasses.map((c) => ({
-      id: c.id,
-      name: c.name,
-      code: c.code,
-      classTeacherId: c.classTeacherId || '',
-      defaultRoomId: c.roomId || '',
-      defaultRoomName: c.roomName || '',
-    })),
-    subjects: allSubjects.map((s) => ({
-      id: s.id,
-      name: s.name,
-      code: s.code,
-      classId: s.classId,
-      className: s.className || '',
-      teacherId: s.teacherId || '',
-      teacherName: s.teacherName || '',
-    })),
-    teachers: allTeachers.map((t) => ({
-      id: t.id,
-      name: t.name,
-      staffId: t.staffId || '',
-      subjects: Array.isArray(t.subjects) ? t.subjects : [],
-      assignedClassIds: Array.isArray(t.assignedClassIds) ? t.assignedClassIds : [],
-    })),
-    rooms: allRooms.map((r) => ({
-      id: r.id,
-      name: r.name,
-      roomNumber: r.roomNumber || '',
-      roomType: r.roomType || 'classroom',
-    })),
-    busyOtherClassPeriods: busyOtherSlots.map((b) => ({
-      dayOfWeek: b.dayOfWeek,
-      startTime: b.startTime,
-      endTime: b.endTime,
-      teacherId: b.teacherId || '',
-      roomId: b.roomId || '',
-    })),
-    principalPreferences:
-      customInstructions || 'Start from Period 1 and distribute subjects cleanly across all teaching periods.',
+  const compactInput = {
+    days: workingDays.length,
+    periods: teachingSlots.length,
+    classes: compactClassesPrompt,
+    ...(compactBusyTeachers.length > 0 ? { busyTeachers: compactBusyTeachers } : {}),
+    ...(customInstructions ? { pref: customInstructions } : {}),
   };
 
   const responseSchema = {
@@ -375,51 +492,53 @@ export async function generateAiTimetable(
     properties: {
       summary: {
         type: Type.STRING,
-        description: 'Brief 1-2 sentence explanation of how subjects and teachers were balanced.',
+        description: '1 concise sentence summarizing the balanced weekly schedule.',
       },
-      assignments: {
+      schedules: {
         type: Type.ARRAY,
-        description: 'List of scheduled teaching periods starting at Period 1 and covering every target class, working day, and teaching period.',
+        description: 'Compact integer subject-index matrix per class, starting strictly from Period 1.',
         items: {
           type: Type.OBJECT,
           properties: {
-            classId: { type: Type.STRING },
-            className: { type: Type.STRING },
-            dayOfWeek: { type: Type.STRING },
-            periodNumber: { type: Type.INTEGER },
-            subjectId: { type: Type.STRING },
-            subjectName: { type: Type.STRING },
-            teacherId: { type: Type.STRING },
-            teacherName: { type: Type.STRING },
-            roomId: { type: Type.STRING },
-            roomName: { type: Type.STRING },
+            c: { type: Type.INTEGER },
+            days: {
+              type: Type.ARRAY,
+              items: {
+                type: Type.ARRAY,
+                items: { type: Type.INTEGER },
+              },
+            },
           },
-          required: ['classId', 'dayOfWeek', 'periodNumber', 'subjectName'],
+          required: ['c', 'days'],
         },
       },
     },
-    required: ['summary', 'assignments'],
+    required: ['summary', 'schedules'],
   };
 
   let rawText = '';
   let lastModelError: unknown = null;
 
   for (let i = 0; i < TIMETABLE_MODELS.length; i++) {
-    const modelName = TIMETABLE_MODELS[i];
+    const modelCfg = TIMETABLE_MODELS[i];
     try {
       const response = await callWithRetry(
         () =>
-          ai.models.generateContent({
-            model: modelName,
-            contents: `Generate the complete weekly timetable JSON starting from Period 1 (${requiredPeriodNumbers.join(', ')}) for this school data:\n${JSON.stringify(promptData)}`,
-            config: {
-              systemInstruction,
-              thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
-              responseMimeType: 'application/json',
-              responseSchema,
-            },
-          }),
-        i === 0 ? 3 : 2,
+          withTimeout(
+            ai.models.generateContent({
+              model: modelCfg.name,
+              contents: `Build compact weekly timetable matrices:\n${JSON.stringify(compactInput)}`,
+              config: {
+                systemInstruction,
+                thinkingConfig: { thinkingLevel: modelCfg.thinkingLevel },
+                responseMimeType: 'application/json',
+                responseSchema,
+              },
+            }),
+            25000,
+            `Model ${modelCfg.name}`,
+          ),
+        2,
       );
       const candidateText = (response.text ?? '').trim();
       if (candidateText) {
@@ -427,7 +546,7 @@ export async function generateAiTimetable(
         lastModelError = null;
         break;
       }
-      lastModelError = new Error(`Model ${modelName} returned an empty response.`);
+      lastModelError = new Error(`Model ${modelCfg.name} returned an empty response.`);
     } catch (err) {
       lastModelError = err;
       const msg = err instanceof Error ? err.message : String(err);
@@ -454,11 +573,11 @@ export async function generateAiTimetable(
 
   if (!rawText && lastModelError) {
     const msg = lastModelError instanceof Error ? lastModelError.message : String(lastModelError);
-    if (/503|UNAVAILABLE|high demand|overloaded/i.test(msg)) {
+    if (/503|UNAVAILABLE|high demand|overloaded|timed out/i.test(msg)) {
       throw new AiTimetableHttpError(
         503,
         'UNAVAILABLE',
-        'AI timetable service is experiencing temporary high demand. Please wait a few seconds and click Generate Timetable again.',
+        'AI timetable service is experiencing temporary high demand. Please wait a few seconds and try again.',
       );
     }
     if (/NOT_FOUND|404/i.test(msg)) {
@@ -475,7 +594,7 @@ export async function generateAiTimetable(
     );
   }
 
-  let parsed: { summary?: string; assignments?: Array<Record<string, unknown>> };
+  let parsed: { summary?: string; schedules?: Array<{ c?: number; days?: number[][] }> };
   try {
     parsed = JSON.parse(extractJsonText(rawText));
   } catch {
@@ -486,410 +605,324 @@ export async function generateAiTimetable(
     );
   }
 
-  const rawAssignments = Array.isArray(parsed?.assignments) ? parsed.assignments : [];
-  if (rawAssignments.length === 0) {
-    throw new AiTimetableHttpError(
-      502,
-      'EMPTY_TIMETABLE',
-      'AI did not return any scheduled periods. Ensure subjects and teachers are assigned and click Generate Timetable again.',
-    );
+  // Extract raw matrix proposed by AI: proposedMatrix[cIdx][dayIdx][slotIdx] = candidateIndex | null
+  const proposedMatrix: Array<Array<Array<number | null>>> = targetClasses.map(() =>
+    workingDays.map(() => teachingSlots.map(() => null)),
+  );
+  const rawSchedules = Array.isArray(parsed?.schedules) ? parsed.schedules : [];
+  for (let idx = 0; idx < rawSchedules.length; idx += 1) {
+    const entry = rawSchedules[idx];
+    const cIdx =
+      typeof entry?.c === 'number' &&
+      Number.isInteger(entry.c) &&
+      entry.c >= 0 &&
+      entry.c < targetClasses.length
+        ? entry.c
+        : idx < targetClasses.length
+          ? idx
+          : -1;
+    if (cIdx < 0) continue;
+    const cands = classCandidatesList[cIdx];
+    const daysArr = Array.isArray(entry?.days) ? entry.days : [];
+    for (let dIdx = 0; dIdx < Math.min(workingDays.length, daysArr.length); dIdx += 1) {
+      const dayRow = Array.isArray(daysArr[dIdx]) ? daysArr[dIdx] : [];
+      for (let sIdx = 0; sIdx < Math.min(teachingSlots.length, dayRow.length); sIdx += 1) {
+        const val = dayRow[sIdx];
+        if (typeof val === 'number' && Number.isInteger(val) && val >= 0 && val < cands.length) {
+          proposedMatrix[cIdx][dIdx][sIdx] = val;
+        }
+      }
+    }
   }
 
-  const seenClassDayPeriod = new Set<string>();
-  const usedTeacherSlots: Array<{ dayOfWeek: string; startTime: string; endTime: string; teacherId: string }> =
-    busyOtherSlots
-      .filter((b) => Boolean(b.teacherId))
-      .map((b) => ({
-        dayOfWeek: b.dayOfWeek,
-        startTime: b.startTime,
-        endTime: b.endTime,
-        teacherId: b.teacherId || '',
-      }));
-  const usedRoomSlots: Array<{ dayOfWeek: string; startTime: string; endTime: string; roomId: string }> =
-    busyOtherSlots
-      .filter((b) => Boolean(b.roomId))
-      .map((b) => ({
-        dayOfWeek: b.dayOfWeek,
-        startTime: b.startTime,
-        endTime: b.endTime,
-        roomId: b.roomId || '',
-      }));
+  // Track teacher & room reservations globally across busyOtherSlots + all generated slots
+  interface SlotAssignment {
+    candIdx: number;
+    sub: AiTimetableSubjectInput;
+    teacher: AiTimetableTeacherInput | undefined;
+    room: AiTimetableRoomInput | undefined;
+  }
 
-  const isTeacherBusyAt = (tid: string, dayOfWeek: string, startTime: string, endTime: string) =>
-    usedTeacherSlots.some(
-      (u) =>
-        u.teacherId === tid &&
-        u.dayOfWeek === dayOfWeek &&
-        timesOverlap(startTime, endTime, u.startTime, u.endTime),
-    );
+  // busyTeacherMap key: `${dayIdx}::${slotIdx}::${teacherId}` -> ownerClassIdx (-1 = other class)
+  const teacherSlotOwner = new Map<string, number>();
+  const roomSlotOwner = new Map<string, number>();
 
-  const isRoomBusyAt = (rid: string, dayOfWeek: string, startTime: string, endTime: string) =>
-    usedRoomSlots.some(
-      (u) =>
-        u.roomId === rid &&
-        u.dayOfWeek === dayOfWeek &&
-        timesOverlap(startTime, endTime, u.startTime, u.endTime),
-    );
-
-  const normalizedPeriods: AiGeneratedPeriodItem[] = [];
-
-  for (const item of rawAssignments) {
-    const cls = resolveTargetClass(item.classId, item.className);
-    if (!cls) continue;
-
-    const dayOfWeek = resolveDayOfWeek(item.dayOfWeek, workingDays);
-    if (!dayOfWeek) continue;
-
-    const slotCfg = resolvePeriodNumber(item.periodNumber, slotByPeriodNumber, teachingSlots);
-    if (!slotCfg) continue;
-
-    const periodNumber = Number(slotCfg.periodNumber);
-    const dedupeKey = `${cls.id}::${dayOfWeek}::${periodNumber}`;
-    if (seenClassDayPeriod.has(dedupeKey)) continue;
-    seenClassDayPeriod.add(dedupeKey);
-
-    const rawSubId = typeof item.subjectId === 'string' ? item.subjectId.trim() : '';
-    const rawSubName = typeof item.subjectName === 'string' ? item.subjectName.trim() : '';
-    const rawSubLower = rawSubName.toLowerCase();
-    const matchedSub =
-      (rawSubId ? subjectMap.get(rawSubId) : undefined) ||
-      (rawSubId
-        ? allSubjects.find(
-            (s) =>
-              s.id.toLowerCase() === rawSubId.toLowerCase() ||
-              (s.classId === cls.id && s.code.toLowerCase() === rawSubId.toLowerCase()),
-          )
-        : undefined) ||
-      allSubjects.find(
-        (s) =>
-          s.classId === cls.id &&
-          (s.name.toLowerCase() === rawSubLower || s.code.toLowerCase() === rawSubLower),
-      ) ||
-      allSubjects.find((s) => s.name.toLowerCase() === rawSubLower || s.code.toLowerCase() === rawSubLower);
-
-    const subjectId = matchedSub?.id || '';
-    const subjectName = (matchedSub?.name || rawSubName || 'General Study').slice(0, 100);
-
-    const rawTchId = typeof item.teacherId === 'string' ? item.teacherId.trim() : '';
-    const rawTchName = typeof item.teacherName === 'string' ? item.teacherName.trim() : '';
-    const rawTchLower = rawTchName.toLowerCase();
-    let matchedTeacher =
-      (rawTchId ? teacherMap.get(rawTchId) : undefined) ||
-      (matchedSub?.teacherId ? teacherMap.get(matchedSub.teacherId) : undefined) ||
-      (rawTchId
-        ? allTeachers.find(
-            (t) =>
-              t.id.toLowerCase() === rawTchId.toLowerCase() ||
-              (t.staffId && t.staffId.toLowerCase() === rawTchId.toLowerCase()),
-          )
-        : undefined) ||
-      (rawTchLower ? allTeachers.find((t) => t.name.toLowerCase() === rawTchLower) : undefined) ||
-      (matchedSub?.teacherName
-        ? allTeachers.find((t) => t.name.toLowerCase() === matchedSub.teacherName!.toLowerCase())
-        : undefined) ||
-      allTeachers.find(
-        (t) =>
-          !isTeacherBusyAt(t.id, dayOfWeek, slotCfg.startTime, slotCfg.endTime) &&
-          Array.isArray(t.assignedClassIds) &&
-          t.assignedClassIds.includes(cls.id) &&
-          doesTeacherMatchSubject(t.subjects, subjectName, matchedSub?.code),
-      ) ||
-      allTeachers.find(
-        (t) =>
-          !isTeacherBusyAt(t.id, dayOfWeek, slotCfg.startTime, slotCfg.endTime) &&
-          doesTeacherMatchSubject(t.subjects, subjectName, matchedSub?.code),
-      );
-
-    if (matchedTeacher && isTeacherBusyAt(matchedTeacher.id, dayOfWeek, slotCfg.startTime, slotCfg.endTime)) {
-      matchedTeacher =
-        allTeachers.find(
-          (t) =>
-            !isTeacherBusyAt(t.id, dayOfWeek, slotCfg.startTime, slotCfg.endTime) &&
-            Array.isArray(t.assignedClassIds) &&
-            t.assignedClassIds.includes(cls.id) &&
-            doesTeacherMatchSubject(t.subjects, subjectName, matchedSub?.code),
-        ) ||
-        allTeachers.find(
-          (t) =>
-            !isTeacherBusyAt(t.id, dayOfWeek, slotCfg.startTime, slotCfg.endTime) &&
-            doesTeacherMatchSubject(t.subjects, subjectName, matchedSub?.code),
-        );
+  for (const b of busyOtherSlots) {
+    const dIdx = workingDays.indexOf(b.dayOfWeek);
+    if (dIdx < 0) continue;
+    for (let sIdx = 0; sIdx < teachingSlots.length; sIdx += 1) {
+      if (!timesOverlap(teachingSlots[sIdx].startTime, teachingSlots[sIdx].endTime, b.startTime, b.endTime)) {
+        continue;
+      }
+      if (b.teacherId) teacherSlotOwner.set(`${dIdx}::${sIdx}::${b.teacherId}`, -1);
+      if (b.roomId) roomSlotOwner.set(`${dIdx}::${sIdx}::${b.roomId}`, -1);
     }
+  }
 
-    const teacherId = matchedTeacher?.id || '';
-    const teacherName = (matchedTeacher?.name || (!teacherId && !rawTchName ? '' : matchedTeacher?.name || '')).slice(0, 120);
-    if (teacherId) {
-      usedTeacherSlots.push({
-        dayOfWeek,
-        startTime: slotCfg.startTime,
-        endTime: slotCfg.endTime,
-        teacherId,
-      });
-    }
+  const isTeacherFree = (tid: string, dIdx: number, sIdx: number, ignoreClassIdx?: number): boolean => {
+    const owner = teacherSlotOwner.get(`${dIdx}::${sIdx}::${tid}`);
+    return owner === undefined || (ignoreClassIdx !== undefined && owner === ignoreClassIdx);
+  };
 
-    const rawRoomId = typeof item.roomId === 'string' ? item.roomId.trim() : '';
-    const rawRoomName = typeof item.roomName === 'string' ? item.roomName.trim() : '';
-    let matchedRoom =
-      (rawRoomId ? roomMap.get(rawRoomId) : undefined) ||
-      (cls.roomId ? roomMap.get(cls.roomId) : undefined) ||
-      (rawRoomName
-        ? allRooms.find(
-            (r) =>
-              r.name.toLowerCase() === rawRoomName.toLowerCase() ||
-              (r.roomNumber && r.roomNumber.toLowerCase() === rawRoomName.toLowerCase()),
-          )
+  const reserveTeacher = (tid: string | undefined, dIdx: number, sIdx: number, cIdx: number) => {
+    if (tid) teacherSlotOwner.set(`${dIdx}::${sIdx}::${tid}`, cIdx);
+  };
+
+  const releaseTeacher = (tid: string | undefined, dIdx: number, sIdx: number, cIdx: number) => {
+    if (!tid) return;
+    const k = `${dIdx}::${sIdx}::${tid}`;
+    if (teacherSlotOwner.get(k) === cIdx) teacherSlotOwner.delete(k);
+  };
+
+  const findEligibleFreeTeacher = (
+    cls: AiTimetableClassInput,
+    sub: AiTimetableSubjectInput,
+    dIdx: number,
+    sIdx: number,
+    ignoreClassIdx?: number,
+  ): AiTimetableTeacherInput | undefined => {
+    const explicit =
+      (sub.teacherId ? teacherMap.get(sub.teacherId) : undefined) ||
+      (sub.teacherName
+        ? allTeachers.find((t) => t.name.toLowerCase() === sub.teacherName!.toLowerCase())
         : undefined);
-
-    if (matchedRoom && isRoomBusyAt(matchedRoom.id, dayOfWeek, slotCfg.startTime, slotCfg.endTime)) {
-      matchedRoom = allRooms.find((r) => !isRoomBusyAt(r.id, dayOfWeek, slotCfg.startTime, slotCfg.endTime));
+    if (explicit && isTeacherFree(explicit.id, dIdx, sIdx, ignoreClassIdx)) {
+      return explicit;
     }
-
-    const roomId = matchedRoom?.id || '';
-    const roomName = (matchedRoom?.name || '').slice(0, 80);
-    if (roomId) {
-      usedRoomSlots.push({
-        dayOfWeek,
-        startTime: slotCfg.startTime,
-        endTime: slotCfg.endTime,
-        roomId,
-      });
-    }
-
-    normalizedPeriods.push({
-      classId: cls.id,
-      className: cls.name.slice(0, 80),
-      dayOfWeek,
-      periodNumber,
-      startTime: slotCfg.startTime,
-      endTime: slotCfg.endTime,
-      isBreak: false,
-      subjectId,
-      subjectName,
-      teacherId,
-      teacherName,
-      roomId,
-      roomName,
-    });
-  }
-
-  if (normalizedPeriods.length === 0) {
-    throw new AiTimetableHttpError(
-      502,
-      'NORMALIZATION_EMPTY',
-      'AI response did not match the configured classes or teaching period slots. Please click Generate Timetable again.',
+    const classScoped = allTeachers.find(
+      (t) =>
+        isTeacherFree(t.id, dIdx, sIdx, ignoreClassIdx) &&
+        Array.isArray(t.assignedClassIds) &&
+        t.assignedClassIds.includes(cls.id) &&
+        doesTeacherMatchSubject(t.subjects, sub.name, sub.code),
     );
+    if (classScoped) return classScoped;
+    return allTeachers.find(
+      (t) =>
+        isTeacherFree(t.id, dIdx, sIdx, ignoreClassIdx) &&
+        (!Array.isArray(t.assignedClassIds) || t.assignedClassIds.length === 0) &&
+        doesTeacherMatchSubject(t.subjects, sub.name, sub.code),
+    );
+  };
+
+  const pickRoom = (cls: AiTimetableClassInput, dIdx: number, sIdx: number, cIdx: number) => {
+    const defRoom = cls.roomId ? roomMap.get(cls.roomId) : undefined;
+    if (defRoom) {
+      const k = `${dIdx}::${sIdx}::${defRoom.id}`;
+      const owner = roomSlotOwner.get(k);
+      if (owner === undefined || owner === cIdx) {
+        roomSlotOwner.set(k, cIdx);
+        return defRoom;
+      }
+    }
+    const freeRoom = allRooms.find((r) => {
+      const owner = roomSlotOwner.get(`${dIdx}::${sIdx}::${r.id}`);
+      return owner === undefined || owner === cIdx;
+    });
+    if (freeRoom) roomSlotOwner.set(`${dIdx}::${sIdx}::${freeRoom.id}`, cIdx);
+    return freeRoom;
+  };
+
+  // Build final grid[cIdx][dIdx][sIdx]
+  const grid: Array<Array<Array<SlotAssignment | null>>> = targetClasses.map(() =>
+    workingDays.map(() => teachingSlots.map(() => null)),
+  );
+  const classCandCounts: number[][] = classCandidatesList.map((cands) => cands.map(() => 0));
+  const classDayCandCounts: number[][][] = classCandidatesList.map((cands) =>
+    workingDays.map(() => cands.map(() => 0)),
+  );
+
+  const hasAutoCandidate = (cIdx: number) =>
+    classCandidatesList[cIdx].some((cand) => cand.weeklyQuota === null);
+
+  // Step 1: Place AI proposals (respecting teacher availability & weekly quota caps)
+  for (let dIdx = 0; dIdx < workingDays.length; dIdx += 1) {
+    for (let sIdx = 0; sIdx < teachingSlots.length; sIdx += 1) {
+      for (let cIdx = 0; cIdx < targetClasses.length; cIdx += 1) {
+        const proposedIdx = proposedMatrix[cIdx][dIdx][sIdx];
+        if (proposedIdx === null) continue;
+        const cls = targetClasses[cIdx];
+        const cand = classCandidatesList[cIdx][proposedIdx];
+        if (!cand) continue;
+        // Skip if this subject already reached its explicit weekly quota
+        if (cand.weeklyQuota !== null && classCandCounts[cIdx][proposedIdx] >= cand.weeklyQuota) {
+          continue;
+        }
+        const teacher = findEligibleFreeTeacher(cls, cand.sub, dIdx, sIdx);
+        // Only lock in AI's proposal directly if the subject's teacher is free (or no teacher exists for it)
+        const hasAnyMatchingTeacher = Boolean(getPreferredTeacherForCandidate(cls, cand.sub));
+        if (hasAnyMatchingTeacher && !teacher) continue;
+
+        const room = pickRoom(cls, dIdx, sIdx, cIdx);
+        reserveTeacher(teacher?.id, dIdx, sIdx, cIdx);
+        grid[cIdx][dIdx][sIdx] = { candIdx: proposedIdx, sub: cand.sub, teacher, room };
+        classCandCounts[cIdx][proposedIdx] += 1;
+        classDayCandCounts[cIdx][dIdx][proposedIdx] += 1;
+      }
+    }
   }
 
-  // Ensure every target class starts strictly from Period 1 and covers all teaching slots 1..N
-  // whenever the model omitted earlier morning slots (e.g. skipped Periods 1-6 and jumped to Period 7).
-  const fallbackSubjectsFromTeachers: AiTimetableSubjectInput[] = [];
-  if (allSubjects.length === 0) {
-    const seenSubNames = new Set<string>();
-    for (const tch of allTeachers) {
-      for (const sName of tch.subjects || []) {
-        const clean = sName.trim();
-        if (!clean) continue;
-        const key = clean.toLowerCase();
-        if (seenSubNames.has(key)) continue;
-        seenSubNames.add(key);
-        fallbackSubjectsFromTeachers.push({
-          id: '',
-          name: clean,
-          code: '',
-          classId: '',
-          teacherId: tch.id,
-          teacherName: tch.name,
+  // Step 2: Fill every remaining empty slot strictly from Period 1..N, prioritizing under-quota subjects first
+  for (let cIdx = 0; cIdx < targetClasses.length; cIdx += 1) {
+    const cls = targetClasses[cIdx];
+    const cands = classCandidatesList[cIdx];
+    const allowAuto = hasAutoCandidate(cIdx);
+
+    for (let dIdx = 0; dIdx < workingDays.length; dIdx += 1) {
+      for (let sIdx = 0; sIdx < teachingSlots.length; sIdx += 1) {
+        if (grid[cIdx][dIdx][sIdx]) continue;
+
+        const prevCand = sIdx > 0 ? grid[cIdx][dIdx][sIdx - 1]?.candIdx : -1;
+        const nextCand = sIdx + 1 < teachingSlots.length ? grid[cIdx][dIdx][sIdx + 1]?.candIdx : -1;
+
+        let best: { candIdx: number; teacher: AiTimetableTeacherInput | undefined; score: number } | null = null;
+
+        for (let k = 0; k < cands.length; k += 1) {
+          const cand = cands[k];
+          const usedWeek = classCandCounts[cIdx][k];
+          const usedDay = classDayCandCounts[cIdx][dIdx][k];
+          const underQuota = cand.weeklyQuota !== null && usedWeek < cand.weeklyQuota;
+          const overOrAtQuota = cand.weeklyQuota !== null && usedWeek >= cand.weeklyQuota;
+
+          // Strongly avoid exceeding explicit weekly quotas when other candidates exist
+          if (overOrAtQuota && allowAuto) continue;
+
+          const teacher = findEligibleFreeTeacher(cls, cand.sub, dIdx, sIdx);
+          const adjacent = prevCand === k || nextCand === k;
+
+          let score = 0;
+          if (!teacher) score += 2000;
+          if (overOrAtQuota) score += 1500;
+          if (underQuota) score -= 500 + (cand.weeklyQuota! - usedWeek) * 40;
+          if (adjacent) score += 120;
+          score += usedDay * 45 + usedWeek * 12 + ((k + sIdx + dIdx + cIdx) % Math.max(1, cands.length));
+
+          if (!best || score < best.score) {
+            best = { candIdx: k, teacher, score };
+          }
+        }
+
+        const pickedIdx = best ? best.candIdx : 0;
+        const pickedCand = cands[pickedIdx];
+        const pickedTeacher = best?.teacher;
+        const pickedRoom = pickRoom(cls, dIdx, sIdx, cIdx);
+        reserveTeacher(pickedTeacher?.id, dIdx, sIdx, cIdx);
+        grid[cIdx][dIdx][sIdx] = {
+          candIdx: pickedIdx,
+          sub: pickedCand.sub,
+          teacher: pickedTeacher,
+          room: pickedRoom,
+        };
+        classCandCounts[cIdx][pickedIdx] += 1;
+        classDayCandCounts[cIdx][dIdx][pickedIdx] += 1;
+      }
+    }
+  }
+
+  // Step 3: Exact Weekly Quota Reconciliation Pass (guarantees Physics=2, Chemistry=2, etc. whenever feasible)
+  for (let cIdx = 0; cIdx < targetClasses.length; cIdx += 1) {
+    const cls = targetClasses[cIdx];
+    const cands = classCandidatesList[cIdx];
+
+    // Calculate if total requested explicit quotas fit within totalWeeklySlotsPerClass
+    let quotaDeficitBudget = totalWeeklySlotsPerClass;
+    for (let k = 0; k < cands.length; k += 1) {
+      const q = cands[k].weeklyQuota;
+      if (q === null || q <= 0) continue;
+      const target = Math.min(q, quotaDeficitBudget);
+      quotaDeficitBudget = Math.max(0, quotaDeficitBudget - target);
+
+      while (classCandCounts[cIdx][k] < target) {
+        // Find best replaceable slot in this class where k's teacher is free
+        let bestSlot: { dIdx: number; sIdx: number; teacher: AiTimetableTeacherInput | undefined; score: number } | null = null;
+
+        for (let dIdx = 0; dIdx < workingDays.length; dIdx += 1) {
+          for (let sIdx = 0; sIdx < teachingSlots.length; sIdx += 1) {
+            const cur = grid[cIdx][dIdx][sIdx];
+            if (!cur || cur.candIdx === k) continue;
+            const curCand = cands[cur.candIdx];
+            // Never steal from another subject that is at or below its own explicit quota
+            if (curCand.weeklyQuota !== null && classCandCounts[cIdx][cur.candIdx] <= curCand.weeklyQuota) {
+              continue;
+            }
+            const candidateTeacher = findEligibleFreeTeacher(cls, cands[k].sub, dIdx, sIdx, cIdx);
+            const hasMatchingTeacher = Boolean(getPreferredTeacherForCandidate(cls, cands[k].sub));
+            if (hasMatchingTeacher && !candidateTeacher) continue;
+
+            const prevSame = sIdx > 0 && grid[cIdx][dIdx][sIdx - 1]?.candIdx === k;
+            const nextSame = sIdx + 1 < teachingSlots.length && grid[cIdx][dIdx][sIdx + 1]?.candIdx === k;
+            const dayUsed = classDayCandCounts[cIdx][dIdx][k];
+            const donorSurplus = classCandCounts[cIdx][cur.candIdx];
+
+            const score =
+              (prevSame || nextSame ? 150 : 0) +
+              dayUsed * 80 -
+              donorSurplus * 15 +
+              sIdx;
+
+            if (!bestSlot || score < bestSlot.score) {
+              bestSlot = { dIdx, sIdx, teacher: candidateTeacher, score };
+            }
+          }
+        }
+
+        if (!bestSlot) break;
+
+        const { dIdx, sIdx, teacher } = bestSlot;
+        const old = grid[cIdx][dIdx][sIdx]!;
+        releaseTeacher(old.teacher?.id, dIdx, sIdx, cIdx);
+        classCandCounts[cIdx][old.candIdx] -= 1;
+        classDayCandCounts[cIdx][dIdx][old.candIdx] -= 1;
+
+        reserveTeacher(teacher?.id, dIdx, sIdx, cIdx);
+        grid[cIdx][dIdx][sIdx] = {
+          candIdx: k,
+          sub: cands[k].sub,
+          teacher,
+          room: old.room,
+        };
+        classCandCounts[cIdx][k] += 1;
+        classDayCandCounts[cIdx][dIdx][k] += 1;
+      }
+    }
+  }
+
+  // Expand final grid into normalized AiGeneratedPeriodItem[] strictly ordered from Period 1..N
+  const normalizedPeriods: AiGeneratedPeriodItem[] = [];
+  for (let cIdx = 0; cIdx < targetClasses.length; cIdx += 1) {
+    const cls = targetClasses[cIdx];
+    for (let dIdx = 0; dIdx < workingDays.length; dIdx += 1) {
+      const dayOfWeek = workingDays[dIdx];
+      for (let sIdx = 0; sIdx < teachingSlots.length; sIdx += 1) {
+        const slotCfg = teachingSlots[sIdx];
+        const cell = grid[cIdx][dIdx][sIdx];
+        if (!cell) continue;
+        normalizedPeriods.push({
+          classId: cls.id,
+          className: cls.name.slice(0, 80),
+          dayOfWeek,
+          periodNumber: Number(slotCfg.periodNumber),
+          startTime: slotCfg.startTime,
+          endTime: slotCfg.endTime,
+          isBreak: false,
+          subjectId: cell.sub.id || '',
+          subjectName: cell.sub.name.slice(0, 100),
+          teacherId: cell.teacher?.id || '',
+          teacherName: (cell.teacher?.name || '').slice(0, 120),
+          roomId: cell.room?.id || '',
+          roomName: (cell.room?.name || '').slice(0, 80),
         });
       }
     }
   }
 
-  const periodLookupMap = new Map<string, AiGeneratedPeriodItem>();
-  const weeklySubjectCounts = new Map<string, number>();
-  const dailySubjectCounts = new Map<string, number>();
-
-  for (const p of normalizedPeriods) {
-    periodLookupMap.set(`${p.classId}::${p.dayOfWeek}::${p.periodNumber}`, p);
-    const wKey = `${p.classId}::${p.subjectName.toLowerCase()}`;
-    weeklySubjectCounts.set(wKey, (weeklySubjectCounts.get(wKey) || 0) + 1);
-    const dKey = `${p.classId}::${p.dayOfWeek}::${p.subjectName.toLowerCase()}`;
-    dailySubjectCounts.set(dKey, (dailySubjectCounts.get(dKey) || 0) + 1);
-  }
-
-  let autoFilledCount = 0;
-
-  for (const cls of targetClasses) {
-    const dedicatedSubs = allSubjects.filter((s) => s.classId === cls.id);
-    const classAssignedTeachers = allTeachers.filter(
-      (t) => Array.isArray(t.assignedClassIds) && t.assignedClassIds.includes(cls.id),
-    );
-    const subjectsFromAssignedTeachers: AiTimetableSubjectInput[] = [];
-    if (dedicatedSubs.length === 0 && classAssignedTeachers.length > 0) {
-      const seenSubNames = new Set<string>();
-      for (const tch of classAssignedTeachers) {
-        for (const sName of tch.subjects || []) {
-          const clean = sName.trim();
-          if (!clean) continue;
-          const key = clean.toLowerCase();
-          if (seenSubNames.has(key)) continue;
-          seenSubNames.add(key);
-          subjectsFromAssignedTeachers.push({
-            id: '',
-            name: clean,
-            code: '',
-            classId: cls.id,
-            teacherId: tch.id,
-            teacherName: tch.name,
-          });
-        }
-      }
-    }
-
-    const candidateSubjects =
-      dedicatedSubs.length > 0
-        ? dedicatedSubs
-        : subjectsFromAssignedTeachers.length > 0
-          ? subjectsFromAssignedTeachers
-          : allSubjects.length > 0
-            ? Array.from(new Map(allSubjects.map((s) => [s.name.toLowerCase(), s])).values())
-            : fallbackSubjectsFromTeachers.length > 0
-              ? fallbackSubjectsFromTeachers
-              : [{ id: '', name: 'General Study', code: '', classId: cls.id, teacherId: '', teacherName: '' }];
-
-    for (const dayOfWeek of workingDays) {
-      for (let slotIdx = 0; slotIdx < teachingSlots.length; slotIdx += 1) {
-        const slotCfg = teachingSlots[slotIdx];
-        const periodNumber = Number(slotCfg.periodNumber);
-        const dedupeKey = `${cls.id}::${dayOfWeek}::${periodNumber}`;
-        if (seenClassDayPeriod.has(dedupeKey)) continue;
-
-        const prevPeriod =
-          slotIdx > 0
-            ? periodLookupMap.get(`${cls.id}::${dayOfWeek}::${Number(teachingSlots[slotIdx - 1].periodNumber)}`)
-            : undefined;
-        const nextPeriod =
-          slotIdx + 1 < teachingSlots.length
-            ? periodLookupMap.get(`${cls.id}::${dayOfWeek}::${Number(teachingSlots[slotIdx + 1].periodNumber)}`)
-            : undefined;
-
-        let bestChoice: {
-          sub: AiTimetableSubjectInput;
-          teacher: AiTimetableTeacherInput | undefined;
-          score: number;
-        } | null = null;
-
-        for (let cIdx = 0; cIdx < candidateSubjects.length; cIdx += 1) {
-          const sub = candidateSubjects[cIdx];
-          const preferredTeacher = sub.teacherId ? teacherMap.get(sub.teacherId) : undefined;
-          const freeTeacher =
-            preferredTeacher && !isTeacherBusyAt(preferredTeacher.id, dayOfWeek, slotCfg.startTime, slotCfg.endTime)
-              ? preferredTeacher
-              : allTeachers.find(
-                  (t) =>
-                    !isTeacherBusyAt(t.id, dayOfWeek, slotCfg.startTime, slotCfg.endTime) &&
-                    Array.isArray(t.assignedClassIds) &&
-                    t.assignedClassIds.includes(cls.id) &&
-                    doesTeacherMatchSubject(t.subjects, sub.name, sub.code),
-                ) ||
-                allTeachers.find(
-                  (t) =>
-                    !isTeacherBusyAt(t.id, dayOfWeek, slotCfg.startTime, slotCfg.endTime) &&
-                    doesTeacherMatchSubject(t.subjects, sub.name, sub.code),
-                );
-
-          const subLower = sub.name.toLowerCase();
-          const weeklyUsed = weeklySubjectCounts.get(`${cls.id}::${subLower}`) || 0;
-          const dailyUsed = dailySubjectCounts.get(`${cls.id}::${dayOfWeek}::${subLower}`) || 0;
-          const adjacentSame =
-            prevPeriod?.subjectName.toLowerCase() === subLower ||
-            nextPeriod?.subjectName.toLowerCase() === subLower;
-
-          // Lower score is better: strongly prefer free matching teacher, non-consecutive subject, balanced week/day counts
-          const score =
-            (freeTeacher ? 0 : 1000) +
-            (adjacentSame ? 120 : 0) +
-            dailyUsed * 35 +
-            weeklyUsed * 10 +
-            ((cIdx + slotIdx) % Math.max(1, candidateSubjects.length));
-
-          if (!bestChoice || score < bestChoice.score) {
-            bestChoice = { sub, teacher: freeTeacher, score };
-          }
-        }
-
-        const pickedSub = bestChoice?.sub || candidateSubjects[0];
-        const pickedTeacher = bestChoice?.teacher;
-        if (pickedTeacher) {
-          usedTeacherSlots.push({
-            dayOfWeek,
-            startTime: slotCfg.startTime,
-            endTime: slotCfg.endTime,
-            teacherId: pickedTeacher.id,
-          });
-        }
-
-        const defaultRoom = cls.roomId ? roomMap.get(cls.roomId) : undefined;
-        const pickedRoom =
-          defaultRoom && !isRoomBusyAt(defaultRoom.id, dayOfWeek, slotCfg.startTime, slotCfg.endTime)
-            ? defaultRoom
-            : allRooms.find((r) => !isRoomBusyAt(r.id, dayOfWeek, slotCfg.startTime, slotCfg.endTime));
-        if (pickedRoom) {
-          usedRoomSlots.push({
-            dayOfWeek,
-            startTime: slotCfg.startTime,
-            endTime: slotCfg.endTime,
-            roomId: pickedRoom.id,
-          });
-        }
-
-        const filledItem: AiGeneratedPeriodItem = {
-          classId: cls.id,
-          className: cls.name.slice(0, 80),
-          dayOfWeek,
-          periodNumber,
-          startTime: slotCfg.startTime,
-          endTime: slotCfg.endTime,
-          isBreak: false,
-          subjectId: dedicatedSubs.length > 0 ? pickedSub.id : '',
-          subjectName: pickedSub.name.slice(0, 100),
-          teacherId: pickedTeacher?.id || '',
-          teacherName: (pickedTeacher?.name || '').slice(0, 120),
-          roomId: pickedRoom?.id || '',
-          roomName: (pickedRoom?.name || '').slice(0, 80),
-        };
-
-        seenClassDayPeriod.add(dedupeKey);
-        normalizedPeriods.push(filledItem);
-        periodLookupMap.set(dedupeKey, filledItem);
-        const subKey = pickedSub.name.toLowerCase();
-        weeklySubjectCounts.set(`${cls.id}::${subKey}`, (weeklySubjectCounts.get(`${cls.id}::${subKey}`) || 0) + 1);
-        dailySubjectCounts.set(
-          `${cls.id}::${dayOfWeek}::${subKey}`,
-          (dailySubjectCounts.get(`${cls.id}::${dayOfWeek}::${subKey}`) || 0) + 1,
-        );
-        autoFilledCount += 1;
-      }
-    }
-  }
-
-  normalizedPeriods.sort(
-    (a, b) =>
-      a.className.localeCompare(b.className) ||
-      workingDays.indexOf(a.dayOfWeek) - workingDays.indexOf(b.dayOfWeek) ||
-      a.periodNumber - b.periodNumber,
-  );
-
   const baseSummary =
     typeof parsed.summary === 'string' && parsed.summary.trim()
       ? parsed.summary.trim()
-      : `Generated ${normalizedPeriods.length} conflict-checked teaching periods starting from Period 1 across ${targetClasses.length} ${targetClasses.length === 1 ? 'class' : 'classes'}.`;
-  const finalSummary =
-    autoFilledCount > 0
-      ? `${baseSummary} Completed ${autoFilledCount} period slot${autoFilledCount === 1 ? '' : 's'} so every day starts cleanly from Period 1.`
-      : baseSummary;
+      : `Generated ${normalizedPeriods.length} conflict-checked periods starting from Period 1 across ${targetClasses.length} ${targetClasses.length === 1 ? 'class' : 'classes'}.`;
 
   return {
-    summary: finalSummary.slice(0, 400),
+    summary: baseSummary.slice(0, 400),
     periods: normalizedPeriods,
   };
 }

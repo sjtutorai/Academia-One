@@ -7,6 +7,7 @@ import {
   summarizeClassesByGrade,
   type StudentFourCodePack,
 } from '../../lib/schoolCodes';
+import { doesTeacherMatchSubject } from '../../lib/subjectMatching';
 import { MOTION_EASE } from '../../lib/motion';
 import { Button, Modal, useToast } from '../ui/Primitives';
 import type { SchoolClass, Subject } from '../../types/models';
@@ -677,6 +678,7 @@ export function TeacherSubjectClassPicker({
   classes,
   subjects,
   editingTeacherId,
+  teacherSubjectNames = [],
   selectedSubjectIds,
   onChangeSubjectIds,
   selectedClassIds,
@@ -686,6 +688,7 @@ export function TeacherSubjectClassPicker({
   classes: SchoolClass[];
   subjects: Subject[];
   editingTeacherId?: string;
+  teacherSubjectNames?: string[];
   selectedSubjectIds: string[];
   onChangeSubjectIds: (nextSubjectIds: string[]) => void;
   selectedClassIds: string[];
@@ -751,6 +754,60 @@ export function TeacherSubjectClassPicker({
     onChangeSubjectIds(nextSubIds);
     onChangeClassIds(merged);
   };
+
+  const handleDirectClassIdsChange = (nextClassIds: string[]) => {
+    const prevSet = new Set(selectedClassIds);
+    const nextSet = new Set(nextClassIds);
+    const addedClassIds = nextClassIds.filter((cid) => !prevSet.has(cid));
+
+    // Drop any subject slot whose class was explicitly removed so removed classes stay removed on Save
+    let nextSubIds = selectedSubjectIds.filter((subId) => {
+      const sub = subjects.find((s) => s.id === subId);
+      return !sub || nextSet.has(sub.classId);
+    });
+
+    // For newly added classes, auto-link unassigned subject slots matching this teacher's subjects
+    if (addedClassIds.length > 0 && teacherSubjectNames.length > 0) {
+      const addedSet = new Set(addedClassIds);
+      const autoLinkedIds = subjects
+        .filter(
+          (s) =>
+            s.status !== 'archived' &&
+            addedSet.has(s.classId) &&
+            (!s.teacherId || s.teacherId === editingTeacherId) &&
+            doesTeacherMatchSubject(teacherSubjectNames, s.name, s.code),
+        )
+        .map((s) => s.id);
+      if (autoLinkedIds.length > 0) {
+        nextSubIds = Array.from(new Set([...nextSubIds, ...autoLinkedIds]));
+      }
+    }
+
+    onChangeClassIds(nextClassIds);
+    if (
+      nextSubIds.length !== selectedSubjectIds.length ||
+      nextSubIds.some((id, idx) => id !== selectedSubjectIds[idx])
+    ) {
+      onChangeSubjectIds(nextSubIds);
+    }
+  };
+
+  const pendingAutoCreateCount = useMemo(() => {
+    if (teacherSubjectNames.length === 0 || selectedClassIds.length === 0) return 0;
+    const explicitClassIds = new Set(
+      subjects.filter((s) => selectedSubSet.has(s.id)).map((s) => s.classId),
+    );
+    return selectedClassIds.filter((cid) => {
+      if (explicitClassIds.has(cid)) return false;
+      const hasMatchingExisting = subjects.some(
+        (s) =>
+          s.status !== 'archived' &&
+          s.classId === cid &&
+          doesTeacherMatchSubject(teacherSubjectNames, s.name, s.code),
+      );
+      return !hasMatchingExisting;
+    }).length;
+  }, [teacherSubjectNames, selectedClassIds, subjects, selectedSubSet]);
 
   const toggleSubject = (sub: Subject) => {
     if (disabled) return;
@@ -973,15 +1030,20 @@ export function TeacherSubjectClassPicker({
       </div>
 
       {/* Direct Class & Section Picker so Principals can add/remove any classes directly on a teacher */}
-      <div className="pt-3 border-t border-slate-200">
+      <div className="pt-3 border-t border-slate-200 space-y-2">
         <GradeDropdownClassPicker
           classes={classes}
           selectedClassIds={selectedClassIds}
-          onChange={onChangeClassIds}
+          onChange={handleDirectClassIdsChange}
           label="Assigned Teaching Classes (Add / Remove Any Class & Section)"
-          helperText="Add different classes or sections directly for this teacher. The AI timetable uses both these assigned classes and Classes & Subjects."
+          helperText="Pick any sections (e.g., Class 9: A, B, C, D, F, G) directly for this teacher. The AI timetable schedules this teacher for their subjects strictly in their assigned classes."
           disabled={disabled}
         />
+        {pendingAutoCreateCount > 0 && (
+          <p className="text-[11px] text-teal-700 bg-teal-50 border border-teal-200 rounded-lg px-2.5 py-1.5">
+            {pendingAutoCreateCount} selected {pendingAutoCreateCount === 1 ? 'class does' : 'classes do'} not yet have a matching subject slot under Classes &amp; Subjects — saving will automatically add and link {teacherSubjectNames.join(', ')} for those {pendingAutoCreateCount === 1 ? 'class' : 'classes'}.
+          </p>
+        )}
       </div>
     </div>
   );

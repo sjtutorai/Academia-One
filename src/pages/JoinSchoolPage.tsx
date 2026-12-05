@@ -149,15 +149,22 @@ export default function JoinSchoolPage() {
     }
   }, []);
 
+  const activeUid = activeUser?.uid;
+  const activeRole = activeUser?.role;
+  const activeSchoolId = activeUser?.schoolId;
+  const activeDisplayName = activeUser?.displayName;
+
   useEffect(() => {
-    if (!activeUser) return;
-    if (activeUser.role === 'main_head' || (activeUser.schoolId && activeUser.schoolId !== 'unassigned')) {
-      navigate(ROLE_HOME_ROUTES[activeUser.role], { replace: true });
+    if (!activeUid || !activeRole) return;
+    if (activeRole === 'main_head' || (activeSchoolId && activeSchoolId !== 'unassigned')) {
+      navigate(ROLE_HOME_ROUTES[activeRole], { replace: true });
       return;
     }
-    setFullName((prev) => prev || activeUser.displayName);
+    if (activeDisplayName) {
+      setFullName((prev) => prev || activeDisplayName);
+    }
 
-    const q = query(collection(db, 'schoolJoinRequests'), where('applicantUid', '==', activeUser.uid));
+    const q = query(collection(db, 'schoolJoinRequests'), where('applicantUid', '==', activeUid));
     const unsub = onSnapshot(
       q,
       (snap) => {
@@ -165,7 +172,7 @@ export default function JoinSchoolPage() {
       },
       () => undefined,
     );
-    const appQ = query(collection(db, 'schoolApplications'), where('applicantUid', '==', activeUser.uid));
+    const appQ = query(collection(db, 'schoolApplications'), where('applicantUid', '==', activeUid));
     const unsubApps = onSnapshot(
       appQ,
       (snap) => {
@@ -177,7 +184,7 @@ export default function JoinSchoolPage() {
       unsub();
       unsubApps();
     };
-  }, [activeUser, navigate]);
+  }, [activeUid, activeRole, activeSchoolId, activeDisplayName, navigate]);
 
   useEffect(() => {
     if (activeUser && initialQueryCode && !resolved && !verifyingCode) {

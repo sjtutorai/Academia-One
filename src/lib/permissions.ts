@@ -85,7 +85,24 @@ export function assertSameSchool(user: PlatformUser, targetSchoolId: string): vo
   }
 }
 
+function parseSchoolMinutes(hhmm: string): number | null {
+  const match = /^(\d{1,2}):(\d{2})$/.exec((hhmm || '').trim());
+  if (!match) return null;
+  const hh = Number(match[1]);
+  const mm = Number(match[2]);
+  if (!Number.isFinite(hh) || !Number.isFinite(mm) || hh < 0 || hh > 23 || mm < 0 || mm > 59) return null;
+  const mins = hh * 60 + mm;
+  return mins >= 60 && mins < 7 * 60 ? mins + 12 * 60 : mins;
+}
+
 export function timesOverlap(startA: string, endA: string, startB: string, endB: string): boolean {
+  const sA = parseSchoolMinutes(startA);
+  const eA = parseSchoolMinutes(endA);
+  const sB = parseSchoolMinutes(startB);
+  const eB = parseSchoolMinutes(endB);
+  if (sA !== null && eA !== null && sB !== null && eB !== null) {
+    return sA < eB && sB < eA;
+  }
   return startA < endB && startB < endA;
 }
 
@@ -95,7 +112,13 @@ export function detectTimetableConflicts(
   ignorePeriodId?: string,
 ): string[] {
   const conflicts: string[] = [];
-  if (candidate.startTime >= candidate.endTime) {
+  const candStart = parseSchoolMinutes(candidate.startTime);
+  const candEnd = parseSchoolMinutes(candidate.endTime);
+  if (
+    candStart !== null && candEnd !== null
+      ? candStart >= candEnd
+      : candidate.startTime >= candidate.endTime
+  ) {
     conflicts.push('End time must be later than start time.');
   }
   for (const p of existingPeriods) {

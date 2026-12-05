@@ -24,7 +24,7 @@ import { db, generateId, handleFirestoreError, OperationType } from '../../lib/f
 import { detectExamConflicts, detectTimetableConflicts } from '../../lib/permissions';
 import { exportToCsv } from '../../lib/csv';
 import { recordAuditLog } from '../../lib/audit';
-import { sanitizePhoneDigits, sortClassesInOrder } from '../../lib/schoolCodes';
+import { groupClassesByGrade, sanitizePhoneDigits, sortClassesInOrder } from '../../lib/schoolCodes';
 import { partitionTeachersForSubject } from '../../lib/subjectMatching';
 import {
   buildDefaultPeriodSchedule,
@@ -33,8 +33,11 @@ import {
   DEFAULT_TEACHER_ATTENDANCE_END,
   DEFAULT_TEACHER_ATTENDANCE_START,
   formatHHMMTo12Hour,
+  formatSchoolDayTime12Hour,
   insertBreakAfterIndex,
   normalizePeriodSchedule,
+  normalizeSchoolDayHHMM,
+  normalizeSchoolDayMinutes,
   parseHHMMToMinutes,
   removeBreakAtIndex,
 } from '../../lib/geoAttendance';
@@ -108,7 +111,20 @@ export function PrincipalTimetableView({
 
   // AI Timetable Generator modal state
   const [aiOpen, setAiOpen] = useState(false);
-  const [aiScope, setAiScope] = useState<'selected' | 'all'>('selected');
+  const [aiScope, setAiScope] = useState<'selected' | 'custom' | 'all'>('selected');
+  const [aiSelectedClassIds, setAiSelectedClassIds] = useState<string[]>([]);
+  const [aiWeeklyQuotas, setAiWeeklyQuotas] = useState<Record<string, string>>(() => {
+    try {
+      const raw = localStorage.getItem(`sja_ai_weekly_quotas_${schoolId}`);
+      if (raw) {
+        const parsed = JSON.parse(raw) as Record<string, string>;
+        if (parsed && typeof parsed === 'object') return parsed;
+      }
+    } catch {
+      // Ignore storage access errors
+    }
+    return {};
+  });
   const [aiPreferences, setAiPreferences] = useState('');
   const [aiIncludeBreaks, setAiIncludeBreaks] = useState(true);
   const [aiReplaceExisting, setAiReplaceExisting] = useState(true);
@@ -134,6 +150,14 @@ export function PrincipalTimetableView({
       roomName: string;
     }>;
   } | null>(null);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(`sja_ai_weekly_quotas_${schoolId}`, JSON.stringify(aiWeeklyQuotas));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [schoolId, aiWeeklyQuotas]);
 
   const periodSchedule = useMemo<PeriodTimingSlot[]>(() => {
     if (school?.settings?.periodSchedule && school.settings.periodSchedule.length > 0) {
@@ -176,15 +200,47 @@ export function PrincipalTimetableView({
   const activeClassId = selectedClassId || sortedClasses[0]?.id || '';
   const activeTeacherId = selectedTeacherId || teachers[0]?.id || '';
 
+  const getTimetableSlotSortRank = useMemo(() => {
+    const teachingOrder = new Map<number, number>();
+    const breakOrder = new Map<string, number>();
+    periodSchedule.forEach((slot, idx) => {
+      if (slot.isBreak) {
+        const normStart = normalizeSchoolDayHHMM(slot.startTime);
+        breakOrder.set(`${normStart}::${slot.label.toLowerCase()}`, idx);
+        breakOrder.set(normStart, idx);
+        breakOrder.set(slot.startTime, idx);
+      } else {
+        teachingOrder.set(Number(slot.periodNumber), idx);
+      }
+    });
+    return (p: { isBreak?: boolean; periodNumber: number; startTime?: string; subjectName?: string }) => {
+      const pNum = Number(p.periodNumber) || 0;
+      if (!p.isBreak && pNum > 0) {
+        const bySlot = teachingOrder.get(pNum);
+        if (bySlot !== undefined) return bySlot * 10;
+        return pNum * 100;
+      }
+      if (p.isBreak) {
+        const normStart = normalizeSchoolDayHHMM(p.startTime);
+        const key1 = `${normStart}::${(p.subjectName || '').trim().toLowerCase()}`;
+        const byBreak = breakOrder.get(key1) ?? breakOrder.get(normStart) ?? breakOrder.get(p.startTime || '');
+        if (byBreak !== undefined) return byBreak * 10;
+      }
+      const mins = normalizeSchoolDayMinutes(p.startTime);
+      return mins !== null ? 10000 + mins : 99999;
+    };
+  }, [periodSchedule]);
+
   const visiblePeriods = useMemo(() => {
     return timetable
       .filter((p) => (viewBy === 'class' ? p.classId === activeClassId : p.teacherId === activeTeacherId))
       .sort(
         (a, b) =>
-          (parseHHMMToMinutes(a.startTime) ?? 9999) - (parseHHMMToMinutes(b.startTime) ?? 9999) ||
-          a.periodNumber - b.periodNumber,
+          getTimetableSlotSortRank(a) - getTimetableSlotSortRank(b) ||
+          (normalizeSchoolDayMinutes(a.startTime) ?? 9999) - (normalizeSchoolDayMinutes(b.startTime) ?? 9999) ||
+          (Number(a.periodNumber) || 0) - (Number(b.periodNumber) || 0),
       );
-  }, [timetable, viewBy, activeClassId, activeTeacherId]);
+  }, [timetable, viewBy, activeClassId, activeTeacherId, getTimetableSlotSortRank]);
 
   const liveConflicts = useMemo(() => {
     const cls = classes.find((c) => c.id === form.classId);
@@ -477,17 +533,82 @@ export function PrincipalTimetableView({
     }
   };
 
+  const activeSortedClasses = useMemo(
+    () => sortedClasses.filter((c) => c.status !== 'archived'),
+    [sortedClasses],
+  );
+
+  const activeGradeGroups = useMemo(
+    () => groupClassesByGrade(activeSortedClasses),
+    [activeSortedClasses],
+  );
+
   const aiTargetClasses = useMemo(() => {
-    const active = sortedClasses.filter((c) => c.status !== 'archived');
-    if (aiScope === 'all') return active;
-    const picked = active.find((c) => c.id === activeClassId) || active[0];
+    if (aiScope === 'all') return activeSortedClasses;
+    if (aiScope === 'custom') {
+      const idSet = new Set(aiSelectedClassIds);
+      return activeSortedClasses.filter((c) => idSet.has(c.id));
+    }
+    const picked = activeSortedClasses.find((c) => c.id === activeClassId) || activeSortedClasses[0];
     return picked ? [picked] : [];
-  }, [sortedClasses, aiScope, activeClassId]);
+  }, [activeSortedClasses, aiScope, aiSelectedClassIds, activeClassId]);
+
+  const totalWeeklySlotsPerClass = workingDays.length * teachingPeriodCount;
+
+  const aiAvailableSubjects = useMemo(() => {
+    const targetIds = new Set(aiTargetClasses.map((c) => c.id));
+    const namesMap = new Map<string, string>();
+    const addName = (raw?: string) => {
+      const clean = (raw || '').trim();
+      if (!clean) return;
+      const key = clean.toLowerCase();
+      if (!namesMap.has(key)) namesMap.set(key, clean);
+    };
+
+    subjects
+      .filter((s) => s.status !== 'archived' && (targetIds.size === 0 || targetIds.has(s.classId)))
+      .forEach((s) => addName(s.name));
+
+    teachers
+      .filter(
+        (t) =>
+          t.status !== 'inactive' &&
+          (targetIds.size === 0 || (t.assignedClassIds || []).some((cid) => targetIds.has(cid))),
+      )
+      .forEach((t) => (t.subjects || []).forEach((sName) => addName(sName)));
+
+    if (namesMap.size === 0) {
+      subjects.filter((s) => s.status !== 'archived').forEach((s) => addName(s.name));
+      teachers
+        .filter((t) => t.status !== 'inactive')
+        .forEach((t) => (t.subjects || []).forEach((sName) => addName(sName)));
+    }
+
+    return Array.from(namesMap.values()).sort((a, b) => a.localeCompare(b));
+  }, [aiTargetClasses, subjects, teachers]);
+
+  const parsedWeeklyQuotasList = useMemo(() => {
+    const out: Array<{ subjectName: string; periodsPerWeek: number }> = [];
+    for (const subName of aiAvailableSubjects) {
+      const rawVal = (aiWeeklyQuotas[subName] ?? '').trim();
+      if (rawVal === '') continue;
+      const n = Number(rawVal);
+      if (Number.isFinite(n) && n >= 0) {
+        out.push({ subjectName: subName, periodsPerWeek: Math.min(totalWeeklySlotsPerClass, Math.round(n)) });
+      }
+    }
+    return out;
+  }, [aiAvailableSubjects, aiWeeklyQuotas, totalWeeklySlotsPerClass]);
+
+  const specifiedWeeklyTotal = useMemo(
+    () => parsedWeeklyQuotasList.reduce((acc, q) => acc + q.periodsPerWeek, 0),
+    [parsedWeeklyQuotasList],
+  );
 
   const handleGenerateAiTimetable = async () => {
     if (!canWrite || aiGenerating) return;
     if (aiTargetClasses.length === 0) {
-      setAiError('Create at least one active class before generating an AI timetable.');
+      setAiError('Select at least one active class before generating an AI timetable.');
       return;
     }
     const activeTeachers = teachers.filter((t) => t.status !== 'inactive');
@@ -561,6 +682,7 @@ export function PrincipalTimetableView({
             }));
           })(),
           existingOtherClassPeriods,
+          weeklySubjectQuotas: parsedWeeklyQuotasList,
           customInstructions: aiPreferences.trim(),
         }),
       });
@@ -631,8 +753,9 @@ export function PrincipalTimetableView({
         (a, b) =>
           a.className.localeCompare(b.className) ||
           workingDays.indexOf(a.dayOfWeek) - workingDays.indexOf(b.dayOfWeek) ||
-          (parseHHMMToMinutes(a.startTime) ?? 9999) - (parseHHMMToMinutes(b.startTime) ?? 9999) ||
-          a.periodNumber - b.periodNumber,
+          getTimetableSlotSortRank(a) - getTimetableSlotSortRank(b) ||
+          (normalizeSchoolDayMinutes(a.startTime) ?? 9999) - (normalizeSchoolDayMinutes(b.startTime) ?? 9999) ||
+          (Number(a.periodNumber) || 0) - (Number(b.periodNumber) || 0),
       );
 
       setAiResult({
@@ -676,9 +799,9 @@ export function PrincipalTimetableView({
             classId: row.classId,
             className: row.className.slice(0, 80),
             dayOfWeek: row.dayOfWeek,
-            periodNumber: row.isBreak ? 0 : Math.max(1, Math.min(12, row.periodNumber)),
-            startTime: row.startTime,
-            endTime: row.endTime,
+            periodNumber: row.isBreak ? 0 : Math.max(1, Math.min(12, Number(row.periodNumber) || 1)),
+            startTime: normalizeSchoolDayHHMM(row.startTime) || row.startTime,
+            endTime: normalizeSchoolDayHHMM(row.endTime) || row.endTime,
             isBreak: Boolean(row.isBreak),
             subjectId: row.isBreak ? '' : row.subjectId || '',
             subjectName: (row.isBreak ? row.subjectName || 'Break / Recess' : row.subjectName || 'General Study').slice(0, 100),
@@ -813,7 +936,9 @@ export function PrincipalTimetableView({
             onClick={() => {
               setAiError('');
               setAiResult(null);
-              setAiScope(classes.length === 1 ? 'selected' : 'selected');
+              if (aiSelectedClassIds.length === 0 && activeClassId) {
+                setAiSelectedClassIds([activeClassId]);
+              }
               setAiOpen(true);
             }}
           >
@@ -867,7 +992,7 @@ export function PrincipalTimetableView({
                     <div key={p.id} className={`p-3.5 flex items-start justify-between gap-2 ${p.isBreak ? 'bg-amber-50/50 dark:bg-amber-950/20' : ''}`}>
                       <div>
                         <p className={`text-xs font-mono tabular-nums ${p.isBreak ? 'text-amber-700 dark:text-amber-400' : 'text-teal-700 dark:text-teal-400'}`}>
-                          {p.startTime} – {p.endTime} · {p.isBreak ? 'Break' : `P${p.periodNumber}`}
+                          {formatSchoolDayTime12Hour(p.startTime)} – {formatSchoolDayTime12Hour(p.endTime)} · {p.isBreak ? 'Break' : `P${p.periodNumber}`}
                         </p>
                         <p className="text-sm font-semibold text-slate-900 dark:text-slate-100 mt-0.5">{p.subjectName || (p.isBreak ? 'Break / Recess' : 'General Study')}</p>
                         {!p.isBreak && (
@@ -1304,67 +1429,300 @@ export function PrincipalTimetableView({
         open={aiOpen}
         onClose={() => !aiGenerating && !aiPublishing && setAiOpen(false)}
         title="AI Timetable Generator"
-        subtitle="Automatically builds a balanced, conflict-checked weekly timetable using your school's teachers, subjects, rooms, and period timings."
+        subtitle="Select single classes, 2–3 classes together, or whole grades (e.g., Class 9, Class 10) and optionally set exact weekly periods per subject."
         maxWidth="max-w-3xl"
       >
         <div className="space-y-4">
-          <div className="grid sm:grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-                Target Scope
+          {/* Target Scope Tabs */}
+          <div className="space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                Target Classes / Grades
               </label>
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setAiScope('selected');
-                    setAiResult(null);
-                  }}
-                  className={`px-3 py-2 text-xs font-semibold rounded-lg border text-left transition-colors cursor-pointer ${
-                    aiScope === 'selected'
-                      ? 'border-teal-600 bg-teal-50 dark:bg-teal-950/30 text-teal-800 dark:text-teal-300'
-                      : 'border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
-                  }`}
-                >
-                  Selected Class
-                  <span className="block text-[11px] font-normal text-slate-500 dark:text-slate-400 truncate mt-0.5">
-                    {sortedClasses.find((c) => c.id === activeClassId)?.name || sortedClasses[0]?.name || 'None'}
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setAiScope('all');
-                    setAiResult(null);
-                  }}
-                  className={`px-3 py-2 text-xs font-semibold rounded-lg border text-left transition-colors cursor-pointer ${
-                    aiScope === 'all'
-                      ? 'border-teal-600 bg-teal-50 dark:bg-teal-950/30 text-teal-800 dark:text-teal-300'
-                      : 'border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
-                  }`}
-                >
-                  All Active Classes
-                  <span className="block text-[11px] font-normal text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
-                    {sortedClasses.filter((c) => c.status !== 'archived').length} classes
-                  </span>
-                </button>
-              </div>
+              <span className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+                {aiTargetClasses.length} {aiTargetClasses.length === 1 ? 'class' : 'classes'} ·{' '}
+                {teachingPeriodCount} periods/day · {workingDays.length} days ({totalWeeklySlotsPerClass} slots/wk per class)
+              </span>
             </div>
 
-            <div className="rounded-lg bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 p-3 text-xs space-y-1">
-              <p className="font-semibold text-slate-800 dark:text-slate-200">Inputs Analyzed by AI</p>
-              <p className="text-slate-600 dark:text-slate-400 tabular-nums">
-                {aiTargetClasses.length} {aiTargetClasses.length === 1 ? 'class' : 'classes'} ·{' '}
-                {subjects.filter((s) => s.status !== 'archived').length} subjects ·{' '}
-                {teachers.filter((t) => t.status !== 'inactive').length} active teachers ·{' '}
-                {teachingPeriodCount} teaching periods/day
-              </p>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                Working days: {workingDays.join(', ')}
-                {breakSlotCount > 0 ? ` · ${breakSlotCount} dedicated break(s)` : ''}
-              </p>
+            <div className="grid grid-cols-3 gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setAiScope('selected');
+                  setAiResult(null);
+                }}
+                className={`px-3 py-2 text-xs font-semibold rounded-lg border text-left transition-colors cursor-pointer ${
+                  aiScope === 'selected'
+                    ? 'border-teal-600 bg-teal-50 dark:bg-teal-950/30 text-teal-800 dark:text-teal-300'
+                    : 'border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
+                }`}
+              >
+                Current Class
+                <span className="block text-[11px] font-normal text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                  {activeSortedClasses.find((c) => c.id === activeClassId)?.name || activeSortedClasses[0]?.name || 'None'}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setAiScope('custom');
+                  if (aiSelectedClassIds.length === 0 && activeClassId) {
+                    setAiSelectedClassIds([activeClassId]);
+                  }
+                  setAiResult(null);
+                }}
+                className={`px-3 py-2 text-xs font-semibold rounded-lg border text-left transition-colors cursor-pointer ${
+                  aiScope === 'custom'
+                    ? 'border-teal-600 bg-teal-50 dark:bg-teal-950/30 text-teal-800 dark:text-teal-300'
+                    : 'border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
+                }`}
+              >
+                Pick Classes / Grades
+                <span className="block text-[11px] font-normal text-slate-500 dark:text-slate-400 truncate mt-0.5 tabular-nums">
+                  {aiScope === 'custom'
+                    ? `${aiTargetClasses.length} selected`
+                    : '2–3 classes or Class 9, 10…'}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setAiScope('all');
+                  setAiResult(null);
+                }}
+                className={`px-3 py-2 text-xs font-semibold rounded-lg border text-left transition-colors cursor-pointer ${
+                  aiScope === 'all'
+                    ? 'border-teal-600 bg-teal-50 dark:bg-teal-950/30 text-teal-800 dark:text-teal-300'
+                    : 'border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
+                }`}
+              >
+                All Active Classes
+                <span className="block text-[11px] font-normal text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
+                  {activeSortedClasses.length} classes
+                </span>
+              </button>
             </div>
+
+            {/* Multi-Class & Whole-Grade Selector */}
+            {aiScope === 'custom' && (
+              <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                    Click a Grade (e.g., Class 9, Class 10) to toggle all its sections, or pick individual sections below:
+                  </p>
+                  {aiSelectedClassIds.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAiSelectedClassIds([]);
+                        setAiResult(null);
+                      }}
+                      className="text-[11px] font-medium text-slate-500 hover:text-red-600 cursor-pointer"
+                    >
+                      Clear Selection
+                    </button>
+                  )}
+                </div>
+
+                {/* Quick Grade Toggles */}
+                <div className="flex flex-wrap gap-1.5">
+                  {activeGradeGroups.map((grp) => {
+                    const grpIds = grp.sections.map((s) => s.id);
+                    const selectedInGrp = grpIds.filter((id) => aiSelectedClassIds.includes(id)).length;
+                    const allSelected = grpIds.length > 0 && selectedInGrp === grpIds.length;
+                    const someSelected = selectedInGrp > 0 && !allSelected;
+                    return (
+                      <button
+                        key={grp.gradeLevel}
+                        type="button"
+                        onClick={() => {
+                          setAiSelectedClassIds((prev) => {
+                            const next = new Set(prev);
+                            if (allSelected) {
+                              grpIds.forEach((id) => next.delete(id));
+                            } else {
+                              grpIds.forEach((id) => next.add(id));
+                            }
+                            return Array.from(next);
+                          });
+                          setAiResult(null);
+                        }}
+                        className={`px-2.5 py-1 text-xs font-semibold rounded-lg border transition-colors cursor-pointer ${
+                          allSelected
+                            ? 'bg-[#0F295C] text-white border-[#0F295C]'
+                            : someSelected
+                              ? 'bg-teal-50 dark:bg-teal-950/40 text-teal-800 dark:text-teal-300 border-teal-400'
+                              : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-teal-400'
+                        }`}
+                      >
+                        {grp.gradeLevel}{' '}
+                        <span className="opacity-75 font-normal tabular-nums">
+                          ({selectedInGrp}/{grpIds.length})
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Individual Section Chips grouped by Grade */}
+                <div className="max-h-36 overflow-y-auto pt-2 border-t border-slate-200 dark:border-slate-700 space-y-2">
+                  {activeGradeGroups.map((grp) => (
+                    <div key={`sec-${grp.gradeLevel}`} className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 min-w-[64px]">
+                        {grp.gradeLevel}:
+                      </span>
+                      {grp.sections.map((cls) => {
+                        const isSel = aiSelectedClassIds.includes(cls.id);
+                        return (
+                          <button
+                            key={cls.id}
+                            type="button"
+                            onClick={() => {
+                              setAiSelectedClassIds((prev) =>
+                                prev.includes(cls.id) ? prev.filter((id) => id !== cls.id) : [...prev, cls.id],
+                              );
+                              setAiResult(null);
+                            }}
+                            className={`px-2 py-0.5 text-[11px] font-medium rounded-md border transition-colors cursor-pointer ${
+                              isSel
+                                ? 'bg-teal-600 text-white border-teal-600'
+                                : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-teal-400'
+                            }`}
+                          >
+                            {cls.code || `Sec ${cls.section}`}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
+
+          {/* Weekly Periods Per Subject Configuration */}
+          {aiAvailableSubjects.length > 0 && (
+            <div className="rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 p-3 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <p className="text-xs font-semibold text-slate-800 dark:text-slate-200">
+                    Weekly Periods per Subject (Optional)
+                  </p>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    Set exact periods/week (e.g., Physics: 2, Chemistry: 2). Leave blank for Auto-balance.
+                  </p>
+                </div>
+                <div className="flex items-center gap-2 text-[11px] tabular-nums">
+                  <span
+                    className={`font-semibold ${
+                      specifiedWeeklyTotal > totalWeeklySlotsPerClass
+                        ? 'text-amber-700 dark:text-amber-400'
+                        : 'text-teal-700 dark:text-teal-400'
+                    }`}
+                  >
+                    Set: {specifiedWeeklyTotal} / {totalWeeklySlotsPerClass} slots
+                  </span>
+                  {parsedWeeklyQuotasList.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAiWeeklyQuotas({});
+                        setAiResult(null);
+                      }}
+                      className="text-slate-500 hover:text-red-600 font-medium cursor-pointer"
+                    >
+                      Reset to Auto
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2 max-h-40 overflow-y-auto pr-1">
+                {aiAvailableSubjects.map((subName) => {
+                  const val = aiWeeklyQuotas[subName] ?? '';
+                  const numVal = val === '' ? null : Number(val);
+                  return (
+                    <div
+                      key={subName}
+                      className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700"
+                    >
+                      <span className="text-xs font-medium text-slate-800 dark:text-slate-200 truncate" title={subName}>
+                        {subName}
+                      </span>
+                      <div className="inline-flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          aria-label={`Decrease weekly periods for ${subName}`}
+                          onClick={() => {
+                            setAiWeeklyQuotas((prev) => {
+                              const cur = prev[subName];
+                              if (cur === undefined || cur === '') return prev;
+                              const nextNum = Number(cur) - 1;
+                              if (nextNum <= 0) {
+                                const copy = { ...prev };
+                                delete copy[subName];
+                                return copy;
+                              }
+                              return { ...prev, [subName]: String(nextNum) };
+                            });
+                            setAiResult(null);
+                          }}
+                          className="w-6 h-6 rounded border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-bold flex items-center justify-center cursor-pointer"
+                        >
+                          −
+                        </button>
+                        <input
+                          type="number"
+                          min={0}
+                          max={totalWeeklySlotsPerClass}
+                          value={val}
+                          placeholder="Auto"
+                          onChange={(e) => {
+                            const nextRaw = e.target.value;
+                            setAiWeeklyQuotas((prev) => {
+                              if (nextRaw === '') {
+                                const copy = { ...prev };
+                                delete copy[subName];
+                                return copy;
+                              }
+                              const clamped = Math.max(0, Math.min(totalWeeklySlotsPerClass, Math.round(Number(nextRaw) || 0)));
+                              return { ...prev, [subName]: String(clamped) };
+                            });
+                            setAiResult(null);
+                          }}
+                          className="w-12 px-1.5 py-0.5 text-center text-xs font-mono tabular-nums border border-slate-200 dark:border-slate-700 rounded bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100"
+                        />
+                        <button
+                          type="button"
+                          aria-label={`Increase weekly periods for ${subName}`}
+                          onClick={() => {
+                            setAiWeeklyQuotas((prev) => {
+                              const nextNum = Math.min(
+                                totalWeeklySlotsPerClass,
+                                (numVal ?? 0) + 1,
+                              );
+                              return { ...prev, [subName]: String(nextNum) };
+                            });
+                            setAiResult(null);
+                          }}
+                          className="w-6 h-6 rounded border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-bold flex items-center justify-center cursor-pointer"
+                        >
+                          +
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {specifiedWeeklyTotal > totalWeeklySlotsPerClass && (
+                <p className="text-[11px] text-amber-700 dark:text-amber-400">
+                  Total requested weekly periods ({specifiedWeeklyTotal}) exceeds available weekly teaching slots ({totalWeeklySlotsPerClass}). Lower a few counts so every requested subject fits.
+                </p>
+              )}
+            </div>
+          )}
 
           <div>
             <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
@@ -1374,7 +1732,7 @@ export function PrincipalTimetableView({
               type="text"
               value={aiPreferences}
               onChange={(e) => setAiPreferences(e.target.value)}
-              placeholder="e.g., Schedule Mathematics and Science in morning periods, avoid consecutive periods of the same subject…"
+              placeholder="e.g., Schedule Mathematics and Physics in morning periods, avoid consecutive periods of the same subject…"
               maxLength={400}
               className="w-full px-3 py-2 text-sm border border-slate-300 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100"
             />
@@ -1421,36 +1779,67 @@ export function PrincipalTimetableView({
                 onClick={handleGenerateAiTimetable}
               >
                 <Sparkles className="w-4 h-4" />
-                {aiGenerating ? 'Generating Schedule…' : 'Generate Timetable with AI'}
+                {aiGenerating ? 'Generating Schedule…' : `Generate Timetable (${aiTargetClasses.length} ${aiTargetClasses.length === 1 ? 'Class' : 'Classes'})`}
               </Button>
             </div>
           ) : (
             <div className="space-y-3 pt-2 border-t border-slate-200 dark:border-slate-800">
-              <div className="p-3 rounded-lg bg-teal-50/70 dark:bg-teal-950/30 border border-teal-200 dark:border-teal-900/50 text-xs text-teal-900 dark:text-teal-200 flex flex-wrap items-start justify-between gap-2">
-                <div className="space-y-0.5">
-                  <p className="font-semibold flex items-center gap-1.5">
-                    <CheckCircle2 className="w-4 h-4 text-teal-600 dark:text-teal-400" />
-                    AI Draft Ready · {aiResult.periods.filter((p) => !p.isBreak).length} teaching periods
-                    {aiResult.periods.some((p) => p.isBreak)
-                      ? ` + ${aiResult.periods.filter((p) => p.isBreak).length} breaks`
-                      : ''}
-                  </p>
-                  <p className="text-teal-800/90 dark:text-teal-300/90">{aiResult.summary}</p>
+              <div className="p-3 rounded-lg bg-teal-50/70 dark:bg-teal-950/30 border border-teal-200 dark:border-teal-900/50 text-xs text-teal-900 dark:text-teal-200 space-y-2">
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div className="space-y-0.5">
+                    <p className="font-semibold flex items-center gap-1.5">
+                      <CheckCircle2 className="w-4 h-4 text-teal-600 dark:text-teal-400" />
+                      AI Draft Ready · {aiResult.periods.filter((p) => !p.isBreak).length} teaching periods
+                      {aiResult.periods.some((p) => p.isBreak)
+                        ? ` + ${aiResult.periods.filter((p) => p.isBreak).length} breaks`
+                        : ''}
+                    </p>
+                    <p className="text-teal-800/90 dark:text-teal-300/90">{aiResult.summary}</p>
+                  </div>
+                  {aiTargetClasses.length > 1 && (
+                    <select
+                      value={aiPreviewClassFilter}
+                      onChange={(e) => setAiPreviewClassFilter(e.target.value)}
+                      className="border border-teal-300 dark:border-teal-800 rounded-md px-2.5 py-1 text-xs bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200"
+                    >
+                      <option value="all">All Generated Classes ({aiTargetClasses.length})</option>
+                      {aiTargetClasses.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.name}
+                        </option>
+                      ))}
+                    </select>
+                  )}
                 </div>
-                {aiTargetClasses.length > 1 && (
-                  <select
-                    value={aiPreviewClassFilter}
-                    onChange={(e) => setAiPreviewClassFilter(e.target.value)}
-                    className="border border-teal-300 dark:border-teal-800 rounded-md px-2.5 py-1 text-xs bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200"
-                  >
-                    <option value="all">All Generated Classes ({aiTargetClasses.length})</option>
-                    {aiTargetClasses.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.name}
-                      </option>
-                    ))}
-                  </select>
-                )}
+
+                {/* Per-Subject Weekly Breakdown for Single/Filtered Class */}
+                {(() => {
+                  const inspectClassId =
+                    aiPreviewClassFilter !== 'all'
+                      ? aiPreviewClassFilter
+                      : aiTargetClasses.length === 1
+                        ? aiTargetClasses[0].id
+                        : '';
+                  if (!inspectClassId) return null;
+                  const counts = new Map<string, number>();
+                  aiResult.periods
+                    .filter((p) => !p.isBreak && p.classId === inspectClassId)
+                    .forEach((p) => counts.set(p.subjectName, (counts.get(p.subjectName) || 0) + 1));
+                  const entries = Array.from(counts.entries()).sort((a, b) => a[0].localeCompare(b[0]));
+                  if (entries.length === 0) return null;
+                  return (
+                    <div className="flex flex-wrap gap-1.5 pt-1 border-t border-teal-200/70 dark:border-teal-800/60">
+                      {entries.map(([name, cnt]) => (
+                        <span
+                          key={name}
+                          className="px-2 py-0.5 rounded bg-white/80 dark:bg-slate-900/70 border border-teal-200 dark:border-teal-800 text-[11px] font-medium text-teal-900 dark:text-teal-200 tabular-nums"
+                        >
+                          {name}: <strong>{cnt}/wk</strong>
+                        </span>
+                      ))}
+                    </div>
+                  );
+                })()}
               </div>
 
               <div className="max-h-64 overflow-y-auto border border-slate-200 dark:border-slate-800 rounded-lg">
@@ -1459,7 +1848,7 @@ export function PrincipalTimetableView({
                     <tr>
                       <th className="py-2 px-3">Class</th>
                       <th className="py-2 px-3">Day</th>
-                      <th className="py-2 px-3">Slot & Time</th>
+                      <th className="py-2 px-3">Slot &amp; Time</th>
                       <th className="py-2 px-3">Subject</th>
                       <th className="py-2 px-3">Teacher · Room</th>
                     </tr>
@@ -1473,7 +1862,7 @@ export function PrincipalTimetableView({
                         <td className="py-2 px-3 font-medium text-slate-800 dark:text-slate-200">{row.className}</td>
                         <td className="py-2 px-3 text-slate-600 dark:text-slate-400">{row.dayOfWeek}</td>
                         <td className="py-2 px-3 font-mono tabular-nums text-slate-600 dark:text-slate-400">
-                          {row.isBreak ? 'Break' : `P${row.periodNumber}`} · {row.startTime}–{row.endTime}
+                          {row.isBreak ? 'Break' : `P${row.periodNumber}`} · {formatSchoolDayTime12Hour(row.startTime)}–{formatSchoolDayTime12Hour(row.endTime)}
                         </td>
                         <td className="py-2 px-3 font-semibold text-slate-900 dark:text-slate-100">{row.subjectName}</td>
                         <td className="py-2 px-3 text-slate-500 dark:text-slate-400">

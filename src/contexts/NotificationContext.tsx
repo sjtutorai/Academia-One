@@ -36,6 +36,8 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
   );
   const knownIdsRef = useRef<Set<string>>(new Set());
   const initialLoadedRef = useRef(false);
+  const preferencesRef = useRef<NotificationPreferences | null>(null);
+  preferencesRef.current = preferences;
 
   const ownerUid = realProfile?.uid || '';
 
@@ -81,10 +83,11 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
         });
 
         // Trigger Browser Push for newly arriving unread items
-        if (initialLoadedRef.current && preferences?.browserPushEnabled) {
+        const currentPrefs = preferencesRef.current;
+        if (initialLoadedRef.current && currentPrefs?.browserPushEnabled) {
           for (const item of items) {
             if (!knownIdsRef.current.has(item.id) && !item.isRead) {
-              const catEnabled = preferences[item.category];
+              const catEnabled = currentPrefs[item.category];
               if (catEnabled) {
                 triggerBrowserPushNotification(item.title, item.body);
               }
@@ -100,7 +103,7 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
       },
     );
     return () => unsub();
-  }, [ownerUid, preferences]);
+  }, [ownerUid]);
 
   const enableBrowserPush = useCallback(async () => {
     const perm = await requestBrowserPushPermission();

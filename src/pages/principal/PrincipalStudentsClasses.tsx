@@ -1655,8 +1655,8 @@ export function PrincipalClassesSubjectsView({
     name: '',
     code: '',
     classId: classes[0]?.id || '',
+    classIds: classes[0]?.id ? [classes[0].id] : ([] as string[]),
     teacherId: '',
-    applyToGrade: false,
   });
   const [quickSubName, setQuickSubName] = useState('');
   const [quickSubCode, setQuickSubCode] = useState('');
@@ -2200,12 +2200,13 @@ export function PrincipalClassesSubjectsView({
 
   const openNewSubjectModal = (defaultClassId?: string) => {
     setEditingSubject(null);
+    const initialClassId = defaultClassId || filteredClasses[0]?.id || orderedClasses[0]?.id || '';
     setSubForm({
       name: '',
       code: '',
-      classId: defaultClassId || filteredClasses[0]?.id || orderedClasses[0]?.id || '',
+      classId: initialClassId,
+      classIds: initialClassId ? [initialClassId] : [],
       teacherId: '',
-      applyToGrade: false,
     });
     setSubModal(true);
   };
@@ -2216,8 +2217,8 @@ export function PrincipalClassesSubjectsView({
       name: sub.name,
       code: sub.code,
       classId: sub.classId,
+      classIds: [sub.classId],
       teacherId: sub.teacherId || '',
-      applyToGrade: false,
     });
     setSubModal(true);
   };
@@ -2225,20 +2226,21 @@ export function PrincipalClassesSubjectsView({
   const handleSaveSubject = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!canWrite) return;
-    const cls = classes.find((c) => c.id === subForm.classId);
-    if (!cls) return;
-    setSavingSub(true);
-    try {
-      const teacher = teachers.find((t) => t.id === subForm.teacherId);
-      const cleanName = subForm.name.trim().slice(0, 100);
-      const cleanCode = (
-        subForm.code.trim() ||
-        `${cleanName.replace(/[^A-Za-z]/g, '').slice(0, 4).toUpperCase() || 'SUB'}-${cls.code}`
-      )
-        .toUpperCase()
-        .slice(0, 24);
+    const cleanName = subForm.name.trim().slice(0, 100);
+    if (!cleanName) return;
 
-      if (editingSubject) {
+    if (editingSubject) {
+      const cls = classes.find((c) => c.id === subForm.classId);
+      if (!cls) return;
+      setSavingSub(true);
+      try {
+        const teacher = teachers.find((t) => t.id === subForm.teacherId);
+        const cleanCode = (
+          subForm.code.trim() ||
+          `${cleanName.replace(/[^A-Za-z]/g, '').slice(0, 4).toUpperCase() || 'SUB'}-${cls.code}`
+        )
+          .toUpperCase()
+          .slice(0, 24);
         await updateDoc(doc(db, 'subjects', editingSubject.id), {
           name: cleanName,
           code: cleanCode,
@@ -2252,52 +2254,86 @@ export function PrincipalClassesSubjectsView({
           await syncTeacherForSubject(teacher.id, cls.id, cleanName);
         }
         pushToast('success', `Updated subject ${cleanName}.`);
-      } else {
-        const targetClasses = subForm.applyToGrade
-          ? orderedClasses.filter((c) => c.gradeLevel === cls.gradeLevel)
-          : [cls];
-        let created = 0;
-        const createdClassIdsForTeacher: string[] = [];
-        for (const targetCls of targetClasses) {
-          const exists = subjects.some(
-            (s) => s.classId === targetCls.id && s.name.trim().toLowerCase() === cleanName.toLowerCase(),
-          );
-          if (exists) continue;
-          const id = generateId('sub');
-          const codeForSec =
-            targetClasses.length > 1
-              ? `${(subForm.code.trim() || cleanName.replace(/[^A-Za-z]/g, '').slice(0, 4)).toUpperCase()}-${targetCls.code}`.slice(0, 24)
-              : cleanCode;
-          const assignedTeacher = teacher;
-          await setDoc(doc(db, 'subjects', id), {
-            id,
-            schoolId,
-            name: cleanName,
-            code: codeForSec,
-            classId: targetCls.id,
-            className: targetCls.name,
-            teacherId: assignedTeacher?.id || '',
-            teacherName: assignedTeacher?.name || '',
-            status: 'active',
-            createdBy: actor.uid,
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp(),
-          });
-          if (assignedTeacher) {
-            createdClassIdsForTeacher.push(targetCls.id);
-          }
-          created += 1;
-        }
-        if (teacher && createdClassIdsForTeacher.length > 0) {
-          await syncTeacherForSubject(teacher.id, createdClassIdsForTeacher, cleanName);
-        }
-        pushToast(
-          'success',
-          created > 1
-            ? `Added ${cleanName} across ${created} sections of ${cls.gradeLevel}.`
-            : `Added subject ${cleanName} to ${cls.name}.`,
-        );
+        setSubModal(false);
+        setEditingSubject(null);
+      } catch (err) {
+        handleFirestoreError(err, OperationType.WRITE, 'subjects');
+      } finally {
+        setSavingSub(false);
       }
+      return;
+    }
+
+    const pickedIds = subForm.classIds.length > 0 ? subForm.classIds : subForm.classId ? [subForm.classId] : [];
+    const targetClasses = orderedClasses.filter((c) => pickedIds.includes(c.id));
+    if (targetClasses.length === 0) {
+      pushToast('error', 'Select at least one Class & Section.');
+      return;
+    }
+
+    setSavingSub(true);
+    try {
+      const teacher = teachers.find((t) => t.id === subForm.teacherId);
+      let created = 0;
+      let updatedExisting = 0;
+      const affectedClassIdsForTeacher: string[] = [];
+
+      for (const targetCls of targetClasses) {
+        const existingSub = subjects.find(
+          (s) => s.classId === targetCls.id && s.name.trim().toLowerCase() === cleanName.toLowerCase(),
+        );
+        if (existingSub) {
+          if (teacher && existingSub.teacherId !== teacher.id) {
+            await updateDoc(doc(db, 'subjects', existingSub.id), {
+              teacherId: teacher.id,
+              teacherName: teacher.name,
+              updatedAt: serverTimestamp(),
+            });
+            affectedClassIdsForTeacher.push(targetCls.id);
+            updatedExisting += 1;
+          }
+          continue;
+        }
+        const id = generateId('sub');
+        const baseCode = (
+          subForm.code.trim() ||
+          cleanName.replace(/[^A-Za-z]/g, '').slice(0, 4).toUpperCase() ||
+          'SUB'
+        ).toUpperCase();
+        const codeForSec = `${baseCode}-${targetCls.code}`.slice(0, 24);
+        await setDoc(doc(db, 'subjects', id), {
+          id,
+          schoolId,
+          name: cleanName,
+          code: codeForSec,
+          classId: targetCls.id,
+          className: targetCls.name,
+          teacherId: teacher?.id || '',
+          teacherName: teacher?.name || '',
+          status: 'active',
+          createdBy: actor.uid,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        if (teacher) {
+          affectedClassIdsForTeacher.push(targetCls.id);
+        }
+        created += 1;
+      }
+
+      if (teacher && affectedClassIdsForTeacher.length > 0) {
+        await syncTeacherForSubject(teacher.id, affectedClassIdsForTeacher, cleanName);
+      }
+
+      const totalTouched = created + updatedExisting;
+      pushToast(
+        'success',
+        totalTouched > 1
+          ? `Assigned ${cleanName}${teacher ? ` (${teacher.name})` : ''} across ${totalTouched} classes.`
+          : totalTouched === 1
+            ? `Saved ${cleanName} for ${targetClasses[0].name}.`
+            : `${cleanName} is already configured in the selected classes.`,
+      );
       setSubModal(false);
       setEditingSubject(null);
     } catch (err) {
@@ -3294,8 +3330,9 @@ export function PrincipalClassesSubjectsView({
       <Modal
         open={subModal}
         onClose={() => { setSubModal(false); setEditingSubject(null); }}
-        title={editingSubject ? `Edit Subject — ${editingSubject.name}` : 'Add Subject'}
-        maxWidth="max-w-md"
+        title={editingSubject ? `Edit Subject — ${editingSubject.name}` : 'Add Subject & Assign Classes'}
+        subtitle={editingSubject ? undefined : 'Pick a Subject and Teacher, then select the exact classes & sections (e.g., Class 9: A, B, C, D, F, G).'}
+        maxWidth={editingSubject ? 'max-w-md' : 'max-w-lg'}
       >
         <form onSubmit={handleSaveSubject} className="space-y-4">
           <div className="grid grid-cols-2 gap-3">
@@ -3315,7 +3352,7 @@ export function PrincipalClassesSubjectsView({
                     const nextTeacherId =
                       stillMatches
                         ? prev.teacherId
-                        : pickBestTeacherForSubject(nextName, prev.code, prev.classId);
+                        : pickBestTeacherForSubject(nextName, prev.code, prev.classIds[0] || prev.classId);
                     return { ...prev, name: nextName, teacherId: nextTeacherId };
                   });
                 }}
@@ -3325,42 +3362,111 @@ export function PrincipalClassesSubjectsView({
             </div>
             <div>
               <label className="block text-xs font-medium text-slate-700 mb-1">Subject Code</label>
-              <input type="text" value={subForm.code} onChange={(e) => setSubForm({ ...subForm, code: e.target.value.toUpperCase() })} placeholder="MATH-10" className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-lg" />
+              <input type="text" value={subForm.code} onChange={(e) => setSubForm({ ...subForm, code: e.target.value.toUpperCase() })} placeholder="MATH" className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-lg" />
             </div>
           </div>
-          <div>
-            <label className="block text-xs font-medium text-slate-700 mb-1">Class &amp; Section *</label>
-            <select required value={subForm.classId} onChange={(e) => setSubForm({ ...subForm, classId: e.target.value })} className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white">
-              {gradeGroups.map((grp) => (
-                <optgroup key={grp.gradeLevel} label={grp.gradeLevel}>
-                  {grp.sections.map((c) => (
-                    <option key={c.id} value={c.id}>{c.name} ({c.code})</option>
-                  ))}
-                </optgroup>
-              ))}
-            </select>
-          </div>
-          {!editingSubject && (
-            <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={subForm.applyToGrade}
-                onChange={(e) => setSubForm({ ...subForm, applyToGrade: e.target.checked })}
-                className="rounded border-slate-300 text-teal-600"
-              />
-              Add this subject to all sections of the selected grade
-            </label>
-          )}
+
           <div>
             <label className="block text-xs font-medium text-slate-700 mb-1">Assigned Subject Teacher</label>
             <select value={subForm.teacherId} onChange={(e) => setSubForm({ ...subForm, teacherId: e.target.value })} className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white">
               {renderSubjectTeacherOptions(subForm.name, subForm.code, subForm.teacherId, 'Unassigned')}
             </select>
           </div>
-          <div className="flex justify-end gap-3">
+
+          {editingSubject ? (
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1">Class &amp; Section *</label>
+              <select required value={subForm.classId} onChange={(e) => setSubForm({ ...subForm, classId: e.target.value })} className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white">
+                {gradeGroups.map((grp) => (
+                  <optgroup key={grp.gradeLevel} label={grp.gradeLevel}>
+                    {grp.sections.map((c) => (
+                      <option key={c.id} value={c.id}>{c.name} ({c.code})</option>
+                    ))}
+                  </optgroup>
+                ))}
+              </select>
+            </div>
+          ) : (
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <label className="text-xs font-medium text-slate-700">
+                  Classes &amp; Sections * <span className="text-slate-400 font-normal">({subForm.classIds.length} selected)</span>
+                </label>
+                {subForm.classIds.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setSubForm((prev) => ({ ...prev, classIds: [] }))}
+                    className="text-[11px] font-medium text-slate-500 hover:text-red-600 cursor-pointer"
+                  >
+                    Clear All
+                  </button>
+                )}
+              </div>
+              <div className="max-h-52 overflow-y-auto p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
+                {gradeGroups.map((grp) => {
+                  const grpIds = grp.sections.map((s) => s.id);
+                  const allGrpSelected = grpIds.length > 0 && grpIds.every((id) => subForm.classIds.includes(id));
+                  return (
+                    <div key={grp.gradeLevel} className="space-y-1.5">
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-semibold text-[#0F295C]">{grp.gradeLevel}</span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSubForm((prev) => {
+                              const nextSet = new Set(prev.classIds);
+                              if (allGrpSelected) {
+                                grpIds.forEach((id) => nextSet.delete(id));
+                              } else {
+                                grpIds.forEach((id) => nextSet.add(id));
+                              }
+                              const nextIds = Array.from(nextSet);
+                              return { ...prev, classIds: nextIds, classId: nextIds[0] || '' };
+                            });
+                          }}
+                          className="text-[11px] font-medium text-teal-700 hover:text-teal-900 cursor-pointer"
+                        >
+                          {allGrpSelected ? `Unselect ${grp.gradeLevel}` : `Select All ${grp.gradeLevel}`}
+                        </button>
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {grp.sections.map((c) => {
+                          const isSelected = subForm.classIds.includes(c.id);
+                          return (
+                            <button
+                              key={c.id}
+                              type="button"
+                              onClick={() => {
+                                setSubForm((prev) => {
+                                  const exists = prev.classIds.includes(c.id);
+                                  const nextIds = exists
+                                    ? prev.classIds.filter((id) => id !== c.id)
+                                    : [...prev.classIds, c.id];
+                                  return { ...prev, classIds: nextIds, classId: nextIds[0] || '' };
+                                });
+                              }}
+                              className={`px-2.5 py-1 text-xs rounded-lg border font-medium transition-colors cursor-pointer ${
+                                isSelected
+                                  ? 'bg-[#0F295C] text-white border-[#0F295C]'
+                                  : 'bg-white text-slate-700 border-slate-200 hover:border-teal-400'
+                              }`}
+                            >
+                              {c.code || `Sec ${c.section}`}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          <div className="flex justify-end gap-3 pt-1">
             <Button type="button" variant="secondary" onClick={() => { setSubModal(false); setEditingSubject(null); }}>Cancel</Button>
             <Button type="submit" variant="primary" disabled={savingSub}>
-              {savingSub ? 'Saving…' : editingSubject ? 'Save Subject' : 'Add Subject'}
+              {savingSub ? 'Saving…' : editingSubject ? 'Save Subject' : `Save Subject${subForm.classIds.length > 1 ? ` (${subForm.classIds.length} Classes)` : ''}`}
             </Button>
           </div>
         </form>

@@ -11,8 +11,6 @@ import {
 import {
   getFirestore,
   initializeFirestore,
-  persistentLocalCache,
-  persistentMultipleTabManager,
   memoryLocalCache,
   enableNetwork,
   doc,
@@ -24,61 +22,52 @@ import firebaseConfig from '../../firebase-applet-config.json';
 
 const app = getApps().length > 0 ? getApps()[0] : initializeApp(firebaseConfig);
 
+function purgeLegacyFirestoreIndexedDb(): void {
+  if (typeof window === 'undefined' || !('indexedDB' in window)) return;
+  try {
+    const idbFactory = window.indexedDB as IDBFactory & {
+      databases?: () => Promise<Array<{ name?: string }>>;
+    };
+    if (typeof idbFactory.databases === 'function') {
+      void idbFactory
+        .databases()
+        .then((dbs) => {
+          dbs.forEach((entry) => {
+            if (entry.name && entry.name.startsWith('firestore/')) {
+              try {
+                window.indexedDB.deleteDatabase(entry.name);
+              } catch {
+                // Ignore cleanup failure
+              }
+            }
+          });
+        })
+        .catch(() => undefined);
+    }
+  } catch {
+    // Ignore unsupported environments
+  }
+}
+
 function createResilientFirestore(): Firestore {
+  purgeLegacyFirestoreIndexedDb();
+
   const transportSettings = {
     experimentalForceLongPolling: true,
     experimentalLongPollingOptions: { timeoutSeconds: 8 },
     useFetchStreams: false,
     ignoreUndefinedProperties: true,
+    localCache: memoryLocalCache(),
   } as FirestoreSettings;
-
-  const inIframe = (() => {
-    try {
-      return typeof window !== 'undefined' && window.self !== window.top;
-    } catch {
-      return true;
-    }
-  })();
-
-  if (inIframe) {
-    try {
-      return initializeFirestore(
-        app,
-        {
-          ...transportSettings,
-          localCache: memoryLocalCache(),
-        },
-        firebaseConfig.firestoreDatabaseId,
-      );
-    } catch {
-      return getFirestore(app, firebaseConfig.firestoreDatabaseId);
-    }
-  }
 
   try {
     return initializeFirestore(
       app,
-      {
-        ...transportSettings,
-        localCache: persistentLocalCache({
-          tabManager: persistentMultipleTabManager(),
-        }),
-      },
+      transportSettings,
       firebaseConfig.firestoreDatabaseId,
     );
   } catch {
-    try {
-      return initializeFirestore(
-        app,
-        {
-          ...transportSettings,
-          localCache: memoryLocalCache(),
-        },
-        firebaseConfig.firestoreDatabaseId,
-      );
-    } catch {
-      return getFirestore(app, firebaseConfig.firestoreDatabaseId);
-    }
+    return getFirestore(app, firebaseConfig.firestoreDatabaseId);
   }
 }
 

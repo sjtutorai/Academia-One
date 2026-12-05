@@ -19,6 +19,7 @@ import {
 import { doc, setDoc, updateDoc, serverTimestamp } from 'firebase/firestore';
 import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip } from 'recharts';
 import { db, generateId, handleFirestoreError, OperationType, formatFirestoreDate } from '../../lib/firebase';
+import { compareTimetablePeriods } from '../../lib/geoAttendance';
 import { getSchoolAccessMode } from '../../lib/permissions';
 import { useAuth } from '../../contexts/AuthContext';
 import { useSchoolData, type SchoolDataBundle } from '../../hooks/useSchoolData';
@@ -282,7 +283,7 @@ function StudentOverview({
   const today = getTodayDayName();
   const todayPeriods = data.timetable
     .filter((p) => p.dayOfWeek === today)
-    .sort((a, b) => a.startTime.localeCompare(b.startTime) || a.periodNumber - b.periodNumber);
+    .sort((a, b) => compareTimetablePeriods(a, b));
   const nextClass = todayPeriods.find((p) => !p.isBreak);
 
   const presentOrLate = personalAttendance.filter((a) => a.status === 'present' || a.status === 'late').length;
@@ -467,7 +468,7 @@ function StudentTimetableView({ data, classNameLabel }: { data: SchoolDataBundle
         {daysToRender.map((day) => {
           const periods = data.timetable
             .filter((p) => p.dayOfWeek === day)
-            .sort((a, b) => a.startTime.localeCompare(b.startTime) || a.periodNumber - b.periodNumber);
+            .sort((a, b) => compareTimetablePeriods(a, b));
           return (
             <div key={day} className="bg-white border border-slate-200 rounded-xl p-4">
               <h3 className="text-xs font-bold text-slate-900 uppercase tracking-wider pb-2.5 border-b border-slate-100">

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Building2,
   Check,
@@ -1777,6 +1777,17 @@ export function PrincipalAccessCodesView({
   const [studentInput, setStudentInput] = useState(String(school?.allocatedStudents ?? 100));
   const [savingAlloc, setSavingAlloc] = useState(false);
 
+  const schoolAllocRef = useRef({
+    coordinators: school?.allocatedCoordinators,
+    teachers: school?.allocatedTeachers,
+    students: school?.allocatedStudents,
+  });
+  schoolAllocRef.current = {
+    coordinators: school?.allocatedCoordinators,
+    teachers: school?.allocatedTeachers,
+    students: school?.allocatedStudents,
+  };
+
   useEffect(() => {
     if (!school?.code) return;
     const unsub = onSnapshot(
@@ -1785,15 +1796,15 @@ export function PrincipalAccessCodesView({
         if (snap.exists()) {
           const entry = snap.data() as SchoolCodeEntry;
           setCodeDoc(entry);
-          setCoordInput(String(entry.coordinatorCount ?? school.allocatedCoordinators ?? 6));
-          setTeacherInput(String(entry.teacherCount ?? school.allocatedTeachers ?? 20));
-          setStudentInput(String(entry.studentCount ?? school.allocatedStudents ?? 100));
+          setCoordInput(String(entry.coordinatorCount ?? schoolAllocRef.current.coordinators ?? 6));
+          setTeacherInput(String(entry.teacherCount ?? schoolAllocRef.current.teachers ?? 20));
+          setStudentInput(String(entry.studentCount ?? schoolAllocRef.current.students ?? 100));
         }
       },
       () => undefined,
     );
     return () => unsub();
-  }, [school?.code, school?.allocatedCoordinators, school?.allocatedTeachers, school?.allocatedStudents]);
+  }, [school?.code]);
 
   useEffect(() => {
     if (!school?.id) return;
