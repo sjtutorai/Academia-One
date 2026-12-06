@@ -9,6 +9,7 @@ import {
   generateAiTimetable,
   type AiTimetableRequestPayload,
 } from './server/aiTimetable.ts';
+import { getSjFaviconPayload } from './server/favicon.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -99,6 +100,33 @@ async function startServer() {
   app.use('/sw.js', (_req, res, next) => {
     res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
     next();
+  });
+
+  // Same-origin favicon and brand icon proxy sourced directly from SJ_LOGO_SOURCE_URL
+  const FAVICON_ROUTES = [
+    '/api/favicon',
+    '/favicon.ico',
+    '/favicon.png',
+    '/favicon-48x48.png',
+    '/favicon-96x96.png',
+    '/favicon-144x144.png',
+    '/favicon-192x192.png',
+    '/apple-touch-icon.png',
+    '/apple-touch-icon-precomposed.png',
+    '/logo.png',
+  ];
+
+  app.get(FAVICON_ROUTES, async (req, res) => {
+    try {
+      const isIco = req.path.endsWith('.ico') || req.query.format === 'ico';
+      const payload = await getSjFaviconPayload(isIco ? 'ico' : 'png');
+      res.setHeader('Content-Type', payload.contentType);
+      res.setHeader('Cache-Control', 'public, max-age=3600, must-revalidate');
+      res.setHeader('Access-Control-Allow-Origin', '*');
+      res.send(payload.body);
+    } catch {
+      res.status(502).type('text/plain').send('Unable to load SJ Academia One logo.');
+    }
   });
 
   // Server-side Gemini AI Timetable Generator

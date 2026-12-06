@@ -1,7 +1,7 @@
-const CACHE_NAME = 'sj-academia-one-shell-v5';
+const CACHE_NAME = 'sj-academia-one-shell-v6';
 const STATIC_ASSETS = [
   '/',
-  '/manifest.webmanifest?v=4',
+  '/manifest.webmanifest?v=5',
 ];
 
 self.addEventListener('install', (event) => {
