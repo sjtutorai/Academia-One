@@ -96,6 +96,10 @@ function getServerMapsApiKey(): string {
 async function startServer() {
   const app = express();
   app.use(express.json({ limit: '2mb' }));
+  app.use('/sw.js', (_req, res, next) => {
+    res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+    next();
+  });
 
   // Server-side Gemini AI Timetable Generator
   app.post('/api/ai/generate-timetable', async (req, res) => {

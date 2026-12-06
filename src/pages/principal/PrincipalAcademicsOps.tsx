@@ -1550,7 +1550,7 @@ export function PrincipalTimetableView({
                         }}
                         className={`px-2.5 py-1 text-xs font-semibold rounded-lg border transition-colors cursor-pointer ${
                           allSelected
-                            ? 'bg-[#0F295C] text-white border-[#0F295C]'
+                            ? 'bg-[#0B1128] text-white border-[#0B1128]'
                             : someSelected
                               ? 'bg-teal-50 dark:bg-teal-950/40 text-teal-800 dark:text-teal-300 border-teal-400'
                               : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-teal-400'
@@ -3116,7 +3116,7 @@ export function PrincipalSchoolSettingsView({
                   onClick={() => toggleWorkingDay(day)}
                   className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors cursor-pointer ${
                     active
-                      ? 'bg-[#0F295C] dark:bg-teal-600 text-white border-[#0F295C] dark:border-teal-600'
+                      ? 'bg-[#0B1128] dark:bg-blue-600 text-white border-[#0B1128] dark:border-blue-600'
                       : 'bg-white dark:bg-slate-950 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800'
                   }`}
                 >

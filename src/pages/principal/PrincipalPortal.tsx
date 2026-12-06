@@ -510,7 +510,7 @@ function PrincipalOverview({
               {needsSetup ? 'Complete Post-Approval Campus Setup' : 'Active Campus School Code'}
             </p>
             <div className="flex flex-wrap items-center gap-2.5 mt-1">
-              <span className="font-mono text-base font-bold text-[#0F295C]">{formatPrincipalCode(school.code)}</span>
+              <span className="font-mono text-base font-bold text-[#0B1128]">{formatPrincipalCode(school.code)}</span>
               <button
                 type="button"
                 onClick={() => {

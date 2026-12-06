@@ -155,7 +155,7 @@ export function SchoolCodesPanel({
         <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between gap-2">
           <div className="min-w-0">
             <p className="text-[11px] font-medium text-slate-500">School Code (Prefix)</p>
-            <p className="text-base font-bold font-mono text-[#0F295C] tracking-wider mt-0.5">
+            <p className="text-base font-bold font-mono text-[#0B1128] tracking-wider mt-0.5">
               {schoolPrefix || '—'}
             </p>
           </div>
@@ -167,7 +167,7 @@ export function SchoolCodesPanel({
         <div className="p-3.5 rounded-xl bg-blue-50/70 border border-blue-200 flex items-center justify-between gap-2">
           <div className="min-w-0">
             <p className="text-[11px] font-medium text-blue-800">Main Head Activation Code</p>
-            <p className="text-sm font-bold font-mono text-[#0F295C] tracking-wider mt-0.5 truncate">
+            <p className="text-sm font-bold font-mono text-[#0B1128] tracking-wider mt-0.5 truncate">
               {school.activationCode || 'Not Required (Public App)'}
             </p>
           </div>
@@ -240,7 +240,7 @@ export function SchoolCodesPanel({
                 title="Click to copy Class Code"
               >
                 <div className="flex items-center justify-between gap-1">
-                  <span className="font-mono text-xs font-bold text-[#0F295C]">{cls.classCode}</span>
+                  <span className="font-mono text-xs font-bold text-[#0B1128]">{cls.classCode}</span>
                   {copiedKey === `cls_${cls.id}` ? (
                     <Check className="w-3 h-3 text-emerald-600" />
                   ) : (
@@ -330,7 +330,7 @@ export function SchoolCodesPanel({
                       {m.email && <p className="text-[11px] text-slate-500">{m.email}</p>}
                     </td>
                     <td className="py-2.5 px-3 capitalize font-medium text-slate-700">{m.role}</td>
-                    <td className="py-2.5 px-3 font-mono font-bold text-[#0F295C]">{m.code}</td>
+                    <td className="py-2.5 px-3 font-mono font-bold text-[#0B1128]">{m.code}</td>
                     <td className="py-2.5 px-3 font-mono text-[11px] text-slate-600">
                       {m.classCode ? <span>Class: {m.classCode}</span> : <span>—</span>}
                       {m.teacherCode ? <span className="ml-2">Teacher: {m.teacherCode}</span> : null}
@@ -441,7 +441,7 @@ export function MainHeadAccessCodesDirectory({
     <div className="space-y-5">
       <div className="bg-white border border-slate-200 rounded-xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="flex items-start gap-3">
-          <div className="w-10 h-10 rounded-xl bg-blue-50 text-[#0F295C] flex items-center justify-center shrink-0">
+          <div className="w-10 h-10 rounded-xl bg-indigo-50 text-[#0B1128] flex items-center justify-center shrink-0">
             <KeyRound className="w-5 h-5" />
           </div>
           <div>

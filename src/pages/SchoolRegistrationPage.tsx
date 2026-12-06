@@ -930,22 +930,23 @@ export default function SchoolRegistrationPage({
 
   return (
     <div className="min-h-screen bg-[#F8FAFC] pb-16">
-      <header className="bg-[#0F295C] text-white border-b border-blue-900">
+      <header className="bg-[#0B1128] text-white border-b border-indigo-950">
+        <div className="h-0.5 w-full sj-spectrum-bar" />
         <div className="max-w-5xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
           <div className="flex items-center gap-4">
             <Link to="/" className="hover:opacity-90 transition-opacity">
               <BrandLogo size="sm" tone="dark" />
             </Link>
-            <span className="text-blue-400/60 hidden sm:inline">/</span>
-            <span className="text-xs text-blue-100 hidden sm:inline">
+            <span className="text-indigo-400/60 hidden sm:inline">/</span>
+            <span className="text-xs text-slate-300 hidden sm:inline">
               Free {entityLabel} Registration
             </span>
           </div>
           <div className="flex items-center gap-4 text-xs">
-            <Link to="/application-status" className="text-yellow-300 hover:text-yellow-200 font-medium transition-colors">
+            <Link to="/application-status" className="text-amber-300 hover:text-amber-200 font-medium transition-colors">
               Track Application
             </Link>
-            <Link to="/login" className="text-blue-100 hover:text-white font-medium transition-colors">
+            <Link to="/login" className="text-slate-300 hover:text-white font-medium transition-colors">
               Sign In
             </Link>
           </div>
@@ -998,7 +999,7 @@ export default function SchoolRegistrationPage({
                 }));
               }}
               className={`px-3.5 py-1.5 rounded-md transition-colors cursor-pointer ${
-                !isInstitute ? 'bg-[#0F295C] text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'
+                !isInstitute ? 'bg-[#0B1128] text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'
               }`}
             >
               Register as a School
@@ -1014,7 +1015,7 @@ export default function SchoolRegistrationPage({
                 }));
               }}
               className={`px-3.5 py-1.5 rounded-md transition-colors cursor-pointer ${
-                isInstitute ? 'bg-[#0F295C] text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'
+                isInstitute ? 'bg-[#0B1128] text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'
               }`}
             >
               Register as an Institute

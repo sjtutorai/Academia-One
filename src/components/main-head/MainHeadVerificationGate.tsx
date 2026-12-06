@@ -190,10 +190,10 @@ export function MainHeadVerificationGate({ children }: { children: React.ReactNo
     <div className="min-h-screen bg-[#F8FAFC] flex flex-col">
       <div className="flex-1 flex items-center justify-center p-4 sm:p-6">
         <div className="w-full max-w-md bg-white border border-slate-200 rounded-2xl shadow-sm overflow-hidden">
-          {/* Deep Cobalt Header */}
-          <div className="bg-[#0F295C] text-white px-6 py-5 flex items-center justify-between gap-3">
+          <div className="h-1 w-full sj-spectrum-bar" />
+          <div className="bg-[#0B1128] text-white px-6 py-5 flex items-center justify-between gap-3">
             <BrandLogo size="sm" tone="dark" />
-            <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#FACC15]">
+            <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-amber-300">
               <ShieldCheck className="w-3.5 h-3.5" />
               1-Step Verification
             </span>

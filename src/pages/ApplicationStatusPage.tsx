@@ -111,19 +111,20 @@ export default function ApplicationStatusPage() {
 
   return (
     <div className="min-h-screen bg-slate-50 pb-16">
-      <header className="bg-[#0F295C] text-white border-b border-blue-900/60">
+      <header className="bg-[#0B1128] text-white border-b border-indigo-950">
+        <div className="h-0.5 w-full sj-spectrum-bar" />
         <div className="max-w-4xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
           <Link to="/" className="hover:opacity-90 transition-opacity">
             <BrandLogo size="sm" tone="dark" />
           </Link>
           <div className="flex items-center gap-4 text-xs">
-            <Link to="/register-school" className="text-blue-100/80 hover:text-white font-medium">
+            <Link to="/register-school" className="text-slate-300 hover:text-cyan-300 font-medium transition-colors">
               Register School
             </Link>
-            <Link to="/register-institute" className="text-blue-100/80 hover:text-white font-medium">
+            <Link to="/register-institute" className="text-slate-300 hover:text-cyan-300 font-medium transition-colors">
               Register Institute
             </Link>
-            <Link to="/login" className="text-[#FACC15] hover:text-yellow-300 font-medium">
+            <Link to="/login" className="text-amber-300 hover:text-amber-200 font-medium transition-colors">
               Sign In
             </Link>
           </div>

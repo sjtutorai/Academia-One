@@ -218,7 +218,7 @@ export function ChangeSchoolPasswordModal({
     >
       {target && (
         <form onSubmit={handleSubmit} className="space-y-4">
-          <div className="p-3 rounded-lg bg-blue-50 border border-blue-200 text-xs text-[#0F295C] flex items-start gap-2">
+          <div className="p-3 rounded-lg bg-blue-50 border border-blue-200 text-xs text-[#0B1128] flex items-start gap-2">
             <ShieldCheck className="w-4 h-4 text-[#2563EB] shrink-0 mt-0.5" />
             <span>
               Runs in an isolated authentication session so your Main Head session stays signed in. Passwords are never

@@ -98,9 +98,9 @@ export function ThemeToggleButton({
         onClick={toggleTheme}
         aria-label={label}
         title={label}
-        className={`min-w-[38px] min-h-[38px] inline-flex items-center justify-center rounded-lg border border-blue-700/70 bg-blue-900/50 text-blue-100 hover:bg-blue-800 hover:text-white transition-colors cursor-pointer shrink-0 ${className}`}
+        className={`min-w-[38px] min-h-[38px] inline-flex items-center justify-center rounded-lg border border-indigo-700/70 bg-indigo-950/60 text-slate-100 hover:bg-indigo-900 hover:text-white transition-colors cursor-pointer shrink-0 ${className}`}
       >
-        {isDark ? <Sun className="w-4 h-4 text-amber-300" /> : <Moon className="w-4 h-4 text-blue-100" />}
+        {isDark ? <Sun className="w-4 h-4 text-amber-300" /> : <Moon className="w-4 h-4 text-cyan-200" />}
       </button>
     );
   }

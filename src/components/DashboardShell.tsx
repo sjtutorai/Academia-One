@@ -99,8 +99,9 @@ export function DashboardShell({
   };
 
   const renderSidebarNav = (isMobile = false) => (
-    <div className="flex flex-col h-full bg-[#0F295C] text-blue-100">
-      <div className="h-14 px-3.5 flex items-center justify-between border-b border-blue-900/80 shrink-0">
+    <div className="flex flex-col h-full bg-[#0B1128] text-slate-100">
+      <div className="h-0.5 w-full sj-spectrum-bar shrink-0" aria-hidden="true" />
+      <div className="h-14 px-3.5 flex items-center justify-between border-b border-indigo-950/90 shrink-0">
         {(!collapsed || isMobile) ? (
           <Link to="/" className="min-w-0 hover:opacity-90 transition-opacity">
             <BrandLogo size="xs" tone="dark" />
@@ -114,7 +115,7 @@ export function DashboardShell({
           <button
             type="button"
             onClick={() => setCollapsed((v) => !v)}
-            className="p-1.5 rounded-lg text-blue-300 hover:text-white hover:bg-blue-900/70 transition-colors cursor-pointer"
+            className="p-1.5 rounded-lg text-slate-300 hover:text-white hover:bg-indigo-900/60 transition-colors cursor-pointer"
             aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
           >
             {collapsed ? <ChevronRight className="w-4 h-4" /> : <ChevronLeft className="w-4 h-4" />}
@@ -124,7 +125,7 @@ export function DashboardShell({
           <button
             type="button"
             onClick={() => setMobileOpen(false)}
-            className="p-1.5 rounded-lg text-blue-300 hover:text-white hover:bg-blue-900/70 transition-colors cursor-pointer"
+            className="p-1.5 rounded-lg text-slate-300 hover:text-white hover:bg-indigo-900/60 transition-colors cursor-pointer"
             aria-label="Close menu"
           >
             <X className="w-5 h-5" />
@@ -134,8 +135,8 @@ export function DashboardShell({
 
       {/* Role & Tenant Context Header */}
       {(!collapsed || isMobile) && activeUser && (
-        <div className="px-4 py-2.5 border-b border-blue-900/80 shrink-0">
-          <p className="text-[11px] font-semibold text-yellow-300">
+        <div className="px-4 py-2.5 border-b border-indigo-950/90 shrink-0">
+          <p className="text-[11px] font-semibold text-amber-300">
             {ROLE_LABELS[activeUser.role]}
           </p>
           <p className="text-xs font-semibold text-white truncate mt-0.5">
@@ -166,14 +167,14 @@ export function DashboardShell({
               className={`relative flex items-center gap-2.5 px-3 py-2 rounded-lg text-[13px] font-medium transition-colors duration-150 ${
                 active
                   ? 'text-white'
-                  : 'text-blue-100/85 hover:bg-blue-900/60 hover:text-white'
+                  : 'text-slate-300 hover:bg-indigo-900/50 hover:text-white'
               }`}
             >
               {active && (
                 <motion.span
                   layoutId={isMobile ? 'sidebar-active-mobile' : 'sidebar-active-desktop'}
                   transition={{ duration: prefersReducedMotion ? 0 : 0.22, ease: MOTION_EASE.out }}
-                  className="absolute inset-0 rounded-lg bg-blue-600 shadow-sm"
+                  className="absolute inset-0 rounded-lg bg-gradient-to-r from-blue-600 via-blue-600 to-cyan-500 shadow-sm"
                   aria-hidden="true"
                 />
               )}
@@ -184,14 +185,14 @@ export function DashboardShell({
         })}
       </nav>
 
-      <div className="p-2.5 border-t border-blue-900/80 space-y-1 shrink-0 safe-bottom">
+      <div className="p-2.5 border-t border-indigo-950/90 space-y-1 shrink-0 safe-bottom">
         {(!collapsed || isMobile) && <PWAInstallButton variant="sidebar" />}
         <Link
           to={`${basePortalPath}/profile`}
           onClick={() => isMobile && setMobileOpen(false)}
-          className="flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium text-blue-100 hover:bg-blue-900/60 hover:text-white transition-colors min-h-[40px]"
+          className="flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium text-slate-200 hover:bg-indigo-900/50 hover:text-white transition-colors min-h-[40px]"
         >
-          <UserCircle2 className="w-4 h-4 shrink-0 text-green-400" />
+          <UserCircle2 className="w-4 h-4 shrink-0 text-cyan-400" />
           {(!collapsed || isMobile) && <span className="truncate">{activeUser?.displayName}</span>}
         </Link>
         <button
@@ -200,7 +201,7 @@ export function DashboardShell({
             await logout();
             navigate('/login');
           }}
-          className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium text-blue-200 hover:bg-red-950/60 hover:text-red-300 transition-colors cursor-pointer min-h-[40px]"
+          className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium text-slate-300 hover:bg-rose-950/60 hover:text-rose-300 transition-colors cursor-pointer min-h-[40px]"
         >
           <LogOut className="w-4 h-4 shrink-0" />
           {(!collapsed || isMobile) && <span>Sign Out</span>}
@@ -212,7 +213,7 @@ export function DashboardShell({
   const pageVariants = getPageEntranceVariants(prefersReducedMotion);
 
   return (
-    <div className="min-h-[100dvh] bg-[#F8FAFC] dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex transition-colors duration-200">
+    <div className="min-h-[100dvh] bg-[#F8FAFC] dark:bg-[#070B18] text-slate-900 dark:text-slate-100 flex transition-colors duration-200">
       {/* Desktop Sidebar */}
       <aside
         className={`hidden lg:block shrink-0 transition-[width] duration-200 ease-out ${
@@ -292,8 +293,8 @@ export function DashboardShell({
                 <Menu className="w-5 h-5" />
               </button>
               <div className="min-w-0">
-                {breadcrumb && <p className="text-[11px] font-medium text-blue-600 dark:text-blue-400 truncate leading-tight">{breadcrumb}</p>}
-                <h1 className="text-sm sm:text-lg font-bold font-display text-[#0F295C] dark:text-white truncate leading-tight">
+                {breadcrumb && <p className="text-[11px] font-medium text-sky-700 dark:text-cyan-400 truncate leading-tight">{breadcrumb}</p>}
+                <h1 className="text-sm sm:text-lg font-bold font-display text-[#0B1128] dark:text-white truncate leading-tight">
                   {title}
                 </h1>
               </div>

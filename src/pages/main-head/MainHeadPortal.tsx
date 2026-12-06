@@ -363,7 +363,7 @@ function MainHeadOverview({
                   <div className="min-w-0">
                     <p className="font-semibold text-slate-900 truncate">{s.name}</p>
                     <p className="text-slate-500 font-mono truncate mt-0.5">
-                      Code: <strong className="text-[#0F295C]">{s.code}</strong>
+                      Code: <strong className="text-[#0B1128]">{s.code}</strong>
                       {s.activationCode ? ` · Act: ${s.activationCode}` : ''}
                     </p>
                   </div>
@@ -852,7 +852,7 @@ function MainHeadSchoolsView({
                   type="button"
                   onClick={() => { setStatusFilter(st); setPage(1); }}
                   className={`px-3 py-1.5 text-xs font-medium rounded-lg cursor-pointer ${
-                    statusFilter === st ? 'bg-[#0F295C] text-white' : 'text-slate-600 hover:bg-slate-100'
+                    statusFilter === st ? 'bg-[#0B1128] text-white' : 'text-slate-600 hover:bg-slate-100'
                   }`}
                 >
                   {st === 'all' ? 'All Statuses' : st.charAt(0).toUpperCase() + st.slice(1)}
@@ -922,7 +922,7 @@ function MainHeadSchoolsView({
                           </span>
                         </div>
                         <div className="flex flex-wrap items-center gap-2 mt-0.5 text-xs">
-                          <span className="font-mono font-bold text-[#0F295C]">Code: {s.code}</span>
+                          <span className="font-mono font-bold text-[#0B1128]">Code: {s.code}</span>
                           {s.activationCode && (
                             <span className="font-mono text-blue-700">· Act: {s.activationCode}</span>
                           )}
@@ -1047,7 +1047,7 @@ function MainHeadSchoolsView({
               type="button"
               onClick={() => setForm((prev) => ({ ...prev, institutionCategory: 'school' }))}
               className={`px-3 py-1.5 rounded-md transition-colors cursor-pointer ${
-                form.institutionCategory === 'school' ? 'bg-[#0F295C] text-white shadow-xs' : 'text-slate-600'
+                form.institutionCategory === 'school' ? 'bg-[#0B1128] text-white shadow-xs' : 'text-slate-600'
               }`}
             >
               School
@@ -1056,7 +1056,7 @@ function MainHeadSchoolsView({
               type="button"
               onClick={() => setForm((prev) => ({ ...prev, institutionCategory: 'institute' }))}
               className={`px-3 py-1.5 rounded-md transition-colors cursor-pointer ${
-                form.institutionCategory === 'institute' ? 'bg-[#0F295C] text-white shadow-xs' : 'text-slate-600'
+                form.institutionCategory === 'institute' ? 'bg-[#0B1128] text-white shadow-xs' : 'text-slate-600'
               }`}
             >
               Institute
@@ -1264,7 +1264,7 @@ function MainHeadSchoolsView({
                     <p className="text-[11px] font-semibold text-blue-800">
                       Main Head Activation Code ({detailSchool.setupCompleted ? 'Setup Completed' : 'Awaiting School Activation & Setup'})
                     </p>
-                    <p className="font-mono text-sm font-bold text-[#0F295C] tracking-wider mt-0.5">
+                    <p className="font-mono text-sm font-bold text-[#0B1128] tracking-wider mt-0.5">
                       {detailSchool.activationCode}
                     </p>
                   </div>
@@ -1393,7 +1393,7 @@ function MainHeadSchoolsView({
       >
         {handoffInfo && (
           <div className="space-y-4 text-sm">
-            <div className="p-4 bg-[#0F295C] text-white rounded-xl space-y-1.5">
+            <div className="p-4 bg-[#0B1128] text-white rounded-xl space-y-1.5 border border-indigo-950">
               <p className="text-[11px] uppercase tracking-wider text-blue-200 font-semibold">
                 Main Head Activation Code (Required on First Login)
               </p>
@@ -1525,7 +1525,7 @@ function MainHeadUsersView({
             type="button"
             onClick={() => setRoleFilter(r)}
             className={`px-3 py-1.5 text-xs font-medium rounded-lg cursor-pointer ${
-              roleFilter === r ? 'bg-[#0F295C] text-white' : 'text-slate-600 hover:bg-slate-100'
+              roleFilter === r ? 'bg-[#0B1128] text-white' : 'text-slate-600 hover:bg-slate-100'
             }`}
           >
             {r === 'all' ? 'All Roles' : ROLE_LABELS[r]}

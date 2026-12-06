@@ -170,7 +170,7 @@ export function GradeDropdownClassPicker({
               onClick={toggleAllInCurrentGrade}
               className={`w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg border transition-colors whitespace-nowrap cursor-pointer ${
                 allCurrentSelected
-                  ? 'bg-[#0F295C] text-white border-[#0F295C] hover:bg-[#173A7A]'
+                  ? 'bg-[#0B1128] text-white border-[#0B1128] hover:bg-[#131D42]'
                   : someCurrentSelected
                     ? 'bg-teal-50 text-teal-800 border-teal-300 hover:bg-teal-100'
                     : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
@@ -216,7 +216,7 @@ export function GradeDropdownClassPicker({
                       onClick={() => toggleSection(cl.id)}
                       className={`px-3 py-2 text-xs rounded-lg border transition-all duration-150 flex items-center justify-between gap-2 cursor-pointer ${
                         isSel
-                          ? 'bg-[#0F295C] text-white border-[#0F295C] shadow-xs'
+                          ? 'bg-[#0B1128] text-white border-[#0B1128] shadow-xs'
                           : 'bg-white text-slate-700 border-slate-200 hover:border-teal-400 hover:bg-teal-50/40'
                       }`}
                     >
@@ -255,7 +255,7 @@ export function GradeDropdownClassPicker({
                 transition={{ duration: 0.15, ease: MOTION_EASE.out }}
                 className="inline-flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 text-xs text-slate-800"
               >
-                <span className="font-semibold text-[#0F295C]">{item.gradeLevel}</span>
+                <span className="font-semibold text-[#0B1128]">{item.gradeLevel}</span>
                 <span className="text-slate-400" aria-hidden="true">
                   ·
                 </span>
@@ -334,7 +334,7 @@ export function AnimatedAssignedClassesPanel({
             className="p-3 rounded-lg bg-slate-50/90 border border-slate-200/90 hover:border-teal-300 hover:bg-white transition-colors"
           >
             <div className="flex items-baseline justify-between gap-2">
-              <p className="text-sm font-bold font-display text-[#0F295C]">{group.gradeLevel}</p>
+              <p className="text-sm font-bold font-display text-[#0B1128]">{group.gradeLevel}</p>
               <span className="text-[11px] font-mono text-slate-500 tabular-nums">
                 {group.assignedCount} sec
               </span>
@@ -375,7 +375,7 @@ export function SeparateSchoolCodeCard({
   return (
     <div className="bg-white border border-slate-200 rounded-xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
       <div className="flex items-start gap-3.5 min-w-0">
-        <div className="w-10 h-10 rounded-lg bg-[#0F295C] text-white flex items-center justify-center shrink-0">
+        <div className="w-10 h-10 rounded-lg bg-[#0B1128] text-white flex items-center justify-center shrink-0">
           <Building2 className="w-5 h-5" />
         </div>
         <div className="min-w-0">
@@ -383,7 +383,7 @@ export function SeparateSchoolCodeCard({
             School Code{schoolName ? ` · ${schoolName}` : ''}
           </p>
           <div className="flex flex-wrap items-baseline gap-2.5 mt-0.5">
-            <span className="text-2xl font-bold font-mono tracking-wider text-[#0F295C] tabular-nums">
+            <span className="text-2xl font-bold font-mono tracking-wider text-[#0B1128] tabular-nums">
               {schoolCode || '—'}
             </span>
             <span className="text-xs text-slate-500">
@@ -477,7 +477,7 @@ export function StudentFourCodesModal({
                 </p>
                 <p
                   className={`text-sm font-mono font-bold mt-0.5 tabular-nums ${
-                    row.value ? 'text-[#0F295C]' : 'text-amber-700'
+                    row.value ? 'text-[#0B1128]' : 'text-amber-700'
                   }`}
                 >
                   {row.value || 'Not assigned yet'}
@@ -641,7 +641,7 @@ export function CoordinatorGradeOnlyPicker({
               onClick={() => toggleGrade(grp.gradeLevel)}
               className={`p-3 rounded-lg border text-left transition-all cursor-pointer ${
                 allSelected
-                  ? 'bg-[#0F295C] text-white border-[#0F295C] shadow-xs'
+                  ? 'bg-[#0B1128] text-white border-[#0B1128] shadow-xs'
                   : someSelected
                     ? 'bg-teal-50 text-teal-900 border-teal-300'
                     : 'bg-white text-slate-800 border-slate-200 hover:border-teal-400 hover:bg-teal-50/40'
@@ -966,7 +966,7 @@ export function TeacherSubjectClassPicker({
                     onClick={() => toggleSubject(sub)}
                     className={`px-3 py-2 rounded-lg border text-left transition-all flex items-center justify-between gap-2 cursor-pointer ${
                       isSel
-                        ? 'bg-[#0F295C] text-white border-[#0F295C]'
+                        ? 'bg-[#0B1128] text-white border-[#0B1128]'
                         : 'bg-white text-slate-800 border-slate-200 hover:border-teal-400 hover:bg-teal-50/40'
                     }`}
                   >
@@ -1009,7 +1009,7 @@ export function TeacherSubjectClassPicker({
                   key={sub.id}
                   className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-xs text-slate-800"
                 >
-                  <span className="font-semibold text-[#0F295C]">{cls?.name || sub.className}</span>
+                  <span className="font-semibold text-[#0B1128]">{cls?.name || sub.className}</span>
                   <span className="text-slate-300">·</span>
                   <span className="text-teal-800 font-medium">{sub.name}</span>
                   {!disabled && (

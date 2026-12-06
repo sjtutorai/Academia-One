@@ -298,28 +298,29 @@ function StudentOverview({
 
   return (
     <div className="space-y-6">
-      <div className="bg-[#0F295C] text-white rounded-xl overflow-hidden shadow-xs">
+      <div className="bg-[#0B1128] text-white rounded-xl overflow-hidden shadow-xs border border-indigo-950">
+        <div className="h-0.5 w-full sj-spectrum-bar" />
         <div className="p-6 flex flex-wrap items-center justify-between gap-4">
           <div>
-            <p className="text-xs font-semibold text-[#FACC15]">
+            <p className="text-xs font-semibold text-amber-300">
               {classNameLabel}
               {studentProfile?.rollNumber ? ` · Roll #${studentProfile.rollNumber}` : ''}
               {studentProfile?.admissionNumber ? ` · ${studentProfile.admissionNumber}` : ''}
             </p>
             <h2 className="text-xl font-bold font-display mt-1">Hello, {user.displayName}</h2>
-            <p className="text-xs text-blue-100/80 mt-1">
+            <p className="text-xs text-slate-300 mt-1">
               {today}'s schedule has {todayPeriods.filter((p) => !p.isBreak).length} classes · {pendingHomework.length} homework items pending.
             </p>
           </div>
           {nextClass && (
-            <div className="bg-blue-950/70 border border-blue-800/80 rounded-lg px-4 py-3 text-xs">
-              <p className="text-[#4ADE80] flex items-center gap-1.5 font-medium">
+            <div className="bg-[#131D42]/90 border border-indigo-800/70 rounded-lg px-4 py-3 text-xs">
+              <p className="text-cyan-300 flex items-center gap-1.5 font-medium">
                 <Clock className="w-3.5 h-3.5" /> Next Class ({today})
               </p>
               <p className="font-semibold text-white mt-1">
                 {nextClass.subjectName} · {nextClass.startTime}–{nextClass.endTime}
               </p>
-              <p className="text-blue-200/75 mt-0.5">
+              <p className="text-slate-300 mt-0.5">
                 {nextClass.teacherName || 'Instructor'} · {nextClass.roomName || 'Room TBD'}
               </p>
             </div>

@@ -1,4 +1,6 @@
-import React from 'react';
+import React, { useState } from 'react';
+
+export const SJ_LOGO_URL = 'https://i.ibb.co/9k6JdTSB/Vibrant-Gradient-SJ-Logo.png';
 
 interface BrandLogoProps {
   size?: 'xs' | 'sm' | 'md' | 'lg' | 'xl';
@@ -8,12 +10,15 @@ interface BrandLogoProps {
   className?: string;
 }
 
-const SIZE_CLASSES: Record<NonNullable<BrandLogoProps['size']>, { box: string; title: string; subtitle: string }> = {
-  xs: { box: 'h-7 w-7', title: 'text-sm', subtitle: 'text-[10px]' },
-  sm: { box: 'h-8 w-8', title: 'text-base', subtitle: 'text-[10px]' },
-  md: { box: 'h-9 w-9', title: 'text-lg', subtitle: 'text-[11px]' },
-  lg: { box: 'h-11 w-11', title: 'text-xl', subtitle: 'text-xs' },
-  xl: { box: 'h-14 w-14', title: 'text-2xl', subtitle: 'text-xs' },
+const SIZE_CLASSES: Record<
+  NonNullable<BrandLogoProps['size']>,
+  { box: string; title: string; subtitle: string; fallbackText: string }
+> = {
+  xs: { box: 'h-7 w-7', title: 'text-sm', subtitle: 'text-[10px]', fallbackText: 'text-[10px]' },
+  sm: { box: 'h-8 w-8', title: 'text-base', subtitle: 'text-[10px]', fallbackText: 'text-xs' },
+  md: { box: 'h-9 w-9', title: 'text-lg', subtitle: 'text-[11px]', fallbackText: 'text-xs' },
+  lg: { box: 'h-11 w-11', title: 'text-xl', subtitle: 'text-xs', fallbackText: 'text-sm' },
+  xl: { box: 'h-14 w-14', title: 'text-2xl', subtitle: 'text-xs', fallbackText: 'text-base' },
 };
 
 export const BrandLogo: React.FC<BrandLogoProps> = ({
@@ -23,24 +28,39 @@ export const BrandLogo: React.FC<BrandLogoProps> = ({
   tone = 'light',
   className = '',
 }) => {
+  const [imgFailed, setImgFailed] = useState(false);
   const s = SIZE_CLASSES[size];
   const isDark = tone === 'dark';
 
   return (
     <span className={`inline-flex items-center gap-2.5 select-none ${className}`}>
       <span className={`inline-flex shrink-0 items-center justify-center ${s.box}`}>
-        <img
-          src="/logo.png?v=2"
-          alt="SJ Academia One"
-          className={`h-full w-full object-contain ${isDark ? 'drop-shadow-[0_1px_4px_rgba(0,0,0,0.35)]' : ''}`}
-          draggable={false}
-        />
+        {!imgFailed ? (
+          <img
+            src={SJ_LOGO_URL}
+            alt="SJ Academia One"
+            referrerPolicy="no-referrer"
+            onError={() => setImgFailed(true)}
+            className={`h-full w-full object-contain ${
+              isDark
+                ? 'drop-shadow-[0_2px_8px_rgba(0,212,255,0.22)]'
+                : 'drop-shadow-[0_1px_3px_rgba(11,17,40,0.14)]'
+            }`}
+            draggable={false}
+          />
+        ) : (
+          <span
+            className={`h-full w-full rounded-lg bg-gradient-to-br from-cyan-500 via-blue-600 to-purple-600 text-white font-display font-extrabold flex items-center justify-center tracking-tight ${s.fallbackText}`}
+          >
+            SJ
+          </span>
+        )}
       </span>
       {showWordmark && (
         <span className="flex flex-col leading-tight min-w-0">
           <span
             className={`font-display font-bold tracking-tight truncate ${s.title} ${
-              isDark ? 'text-white' : 'text-slate-900'
+              isDark ? 'text-white' : 'text-[#0B1128] dark:text-white'
             }`}
           >
             SJ Academia One
@@ -48,7 +68,7 @@ export const BrandLogo: React.FC<BrandLogoProps> = ({
           {subtitle && (
             <span
               className={`font-medium truncate ${s.subtitle} ${
-                isDark ? 'text-slate-300' : 'text-slate-500'
+                isDark ? 'text-slate-300' : 'text-slate-500 dark:text-slate-400'
               }`}
             >
               {subtitle}

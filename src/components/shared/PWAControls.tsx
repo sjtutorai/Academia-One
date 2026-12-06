@@ -63,7 +63,7 @@ export function PWAInstallButton({
           <div className="w-full sm:max-w-sm rounded-t-2xl sm:rounded-xl bg-white border border-slate-200 p-6 safe-bottom shadow-xl">
             <div className="flex items-start justify-between gap-3">
               <div>
-                <h3 id="ios-install-title" className="text-base font-bold font-display text-[#0F295C]">
+                <h3 id="ios-install-title" className="text-base font-bold font-display text-[#0B1128]">
                   Install SJ Academia One on iPhone or iPad
                 </h3>
                 <p className="text-xs text-slate-500 mt-1">
@@ -110,7 +110,7 @@ export function PWAInstallButton({
             <button
               type="button"
               onClick={() => setShowIOSGuide(false)}
-              className="mt-5 w-full rounded-lg bg-[#0F295C] py-2.5 text-sm font-medium text-white hover:bg-[#17397A] transition-colors cursor-pointer min-h-[44px]"
+              className="mt-5 w-full rounded-lg bg-[#0B1128] py-2.5 text-sm font-medium text-white hover:bg-[#131D42] transition-colors cursor-pointer min-h-[44px]"
             >
               Got it
             </button>

@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>SJ Academia One — Multi-School Management System</title>
     <meta name="application-name" content="SJ Academia One" />
-    <meta name="theme-color" content="#0F295C" />
+    <meta name="theme-color" content="#0B1128" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
@@ -13,28 +13,22 @@
     <meta name="format-detection" content="telephone=no" />
     <meta name="robots" content="index, follow" />
     <link rel="canonical" href="https://sjacademiaone.vercel.app/" />
-    <link rel="manifest" href="/manifest.webmanifest" />
-    <link rel="icon" type="image/png" sizes="48x48" href="/favicon-48x48.png" />
-    <link rel="icon" type="image/png" sizes="96x96" href="/favicon-96x96.png" />
-    <link rel="icon" type="image/png" sizes="144x144" href="/favicon-144x144.png" />
-    <link rel="icon" type="image/png" sizes="192x192" href="/pwa-192x192.png" />
-    <link rel="icon" type="image/x-icon" href="/favicon.ico" />
-    <link rel="shortcut icon" type="image/x-icon" href="/favicon.ico" />
-    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+    <link rel="manifest" href="/manifest.webmanifest?v=4" />
+    <link rel="icon" type="image/png" href="https://i.ibb.co/9k6JdTSB/Vibrant-Gradient-SJ-Logo.png" />
+    <link rel="shortcut icon" type="image/png" href="https://i.ibb.co/9k6JdTSB/Vibrant-Gradient-SJ-Logo.png" />
+    <link rel="apple-touch-icon" href="https://i.ibb.co/9k6JdTSB/Vibrant-Gradient-SJ-Logo.png" />
     <meta name="description" content="SJ Academia One is a free multi-tenant school management platform connecting administrators, coordinators, teachers, and students through unified role-based portals." />
     <meta property="og:site_name" content="SJ Academia One" />
     <meta property="og:url" content="https://sjacademiaone.vercel.app/" />
     <meta property="og:title" content="SJ Academia One — Multi-School Management System" />
     <meta property="og:description" content="One free platform for independent schools with strict tenant isolation, timetables, examinations, attendance, homework, and real-time notifications." />
-    <meta property="og:image" content="https://sjacademiaone.vercel.app/pwa-512x512.png" />
-    <meta property="og:image:width" content="512" />
-    <meta property="og:image:height" content="512" />
+    <meta property="og:image" content="https://i.ibb.co/9k6JdTSB/Vibrant-Gradient-SJ-Logo.png" />
     <meta property="og:image:alt" content="SJ Academia One Logo" />
     <meta property="og:type" content="website" />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="SJ Academia One — Multi-School Management System" />
     <meta name="twitter:description" content="Manage schools, timetables, exams, attendance, homework, and student portals on SJ Academia One." />
-    <meta name="twitter:image" content="https://sjacademiaone.vercel.app/pwa-512x512.png" />
+    <meta name="twitter:image" content="https://i.ibb.co/9k6JdTSB/Vibrant-Gradient-SJ-Logo.png" />
     <script type="application/ld+json">
       {
         "@context": "https://schema.org",
@@ -55,10 +49,8 @@
             "url": "https://sjacademiaone.vercel.app/",
             "logo": {
               "@type": "ImageObject",
-              "url": "https://sjacademiaone.vercel.app/pwa-512x512.png",
-              "contentUrl": "https://sjacademiaone.vercel.app/pwa-512x512.png",
-              "width": 512,
-              "height": 512
+              "url": "https://i.ibb.co/9k6JdTSB/Vibrant-Gradient-SJ-Logo.png",
+              "contentUrl": "https://i.ibb.co/9k6JdTSB/Vibrant-Gradient-SJ-Logo.png"
             }
           },
           {
@@ -66,7 +58,7 @@
             "@id": "https://sjacademiaone.vercel.app/#webapp",
             "name": "SJ Academia One",
             "url": "https://sjacademiaone.vercel.app/",
-            "image": "https://sjacademiaone.vercel.app/pwa-512x512.png",
+            "image": "https://i.ibb.co/9k6JdTSB/Vibrant-Gradient-SJ-Logo.png",
             "applicationCategory": "EducationalApplication",
             "operatingSystem": "All",
             "description": "Free multi-tenant school management platform connecting administrators, coordinators, teachers, and students through unified role-based portals.",
@@ -81,12 +73,12 @@
     </script>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Manrope:wght@600;700;800&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
+    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Manrope:wght@600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
     <script>
       (function () {
         try {
           var stored = localStorage.getItem('sj_academia_theme');
-          var isDark = stored === 'dark' || (!stored && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+          var isDark = stored === 'dark';
           if (isDark) {
             document.documentElement.classList.add('dark');
             document.documentElement.style.colorScheme = 'dark';
@@ -95,11 +87,11 @@
       })();
     </script>
   </head>
-  <body class="bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 antialiased selection:bg-teal-100 selection:text-teal-900 dark:selection:bg-blue-900/60 dark:selection:text-blue-100">
+  <body class="bg-slate-50 dark:bg-[#070B18] text-slate-900 dark:text-slate-100 antialiased selection:bg-blue-100 selection:text-blue-900 dark:selection:bg-indigo-900/60 dark:selection:text-cyan-100">
     <div id="root">
       <header style="padding:24px;max-width:960px;margin:0 auto;font-family:system-ui,-apple-system,sans-serif">
         <div style="display:flex;align-items:center;gap:12px">
-          <img src="/pwa-192x192.png" alt="SJ Academia One" width="48" height="48" />
+          <img src="https://i.ibb.co/9k6JdTSB/Vibrant-Gradient-SJ-Logo.png" alt="SJ Academia One" width="48" height="48" referrerpolicy="no-referrer" />
           <h1 style="font-size:24px;font-weight:700;margin:0">SJ Academia One</h1>
         </div>
         <p style="margin-top:12px;color:#475569">SJ Academia One is a free multi-tenant school management platform connecting administrators, coordinators, teachers, and students through unified role-based portals.</p>

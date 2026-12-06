@@ -6,7 +6,9 @@ import { BrandLogo } from '../components/ui/BrandLogo';
 export function PrivacyPolicyPage() {
   return (
     <div className="min-h-screen bg-slate-50 py-14 px-6">
-      <div className="max-w-3xl mx-auto bg-white border border-slate-200 rounded-xl p-8 sm:p-10">
+      <div className="max-w-3xl mx-auto bg-white border border-slate-200 rounded-xl overflow-hidden shadow-xs">
+        <div className="h-1 w-full sj-spectrum-bar" />
+        <div className="p-8 sm:p-10">
         <div className="flex flex-wrap items-center justify-between gap-4 mb-6">
           <Link to="/">
             <BrandLogo size="sm" />
@@ -45,6 +47,7 @@ export function PrivacyPolicyPage() {
           </section>
         </div>
       </div>
+      </div>
     </div>
   );
 }
@@ -52,7 +55,9 @@ export function PrivacyPolicyPage() {
 export function TermsOfServicePage() {
   return (
     <div className="min-h-screen bg-slate-50 py-14 px-6">
-      <div className="max-w-3xl mx-auto bg-white border border-slate-200 rounded-xl p-8 sm:p-10">
+      <div className="max-w-3xl mx-auto bg-white border border-slate-200 rounded-xl overflow-hidden shadow-xs">
+        <div className="h-1 w-full sj-spectrum-bar" />
+        <div className="p-8 sm:p-10">
         <div className="flex flex-wrap items-center justify-between gap-4 mb-6">
           <Link to="/">
             <BrandLogo size="sm" />
@@ -79,6 +84,7 @@ export function TermsOfServicePage() {
               school. Attempting to access another school’s records or bypassing role restrictions violates platform policy.
             </p>
           </section>
+        </div>
         </div>
       </div>
     </div>

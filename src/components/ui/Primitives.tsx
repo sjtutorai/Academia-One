@@ -135,13 +135,13 @@ export function Button({
     'inline-flex items-center justify-center gap-2 font-medium rounded-lg transition-all duration-150 ease-out active:scale-[0.98] disabled:active:scale-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap shrink-0 cursor-pointer';
   const variants: Record<NonNullable<ButtonProps['variant']>, string> = {
     primary: 'bg-blue-600 text-white hover:bg-blue-700 hover:shadow-sm',
-    navy: 'bg-[#0F295C] dark:bg-blue-700 text-white hover:bg-[#17397A] dark:hover:bg-blue-600 hover:shadow-sm',
+    navy: 'bg-[#0B1128] dark:bg-blue-600 text-white hover:bg-[#131D42] dark:hover:bg-blue-500 hover:shadow-sm',
     secondary:
       'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-300 dark:border-slate-700 hover:bg-blue-50/40 dark:hover:bg-slate-700/80 hover:border-blue-300 dark:hover:border-slate-600',
     danger: 'bg-red-600 text-white hover:bg-red-700 hover:shadow-sm',
     success: 'bg-green-600 text-white hover:bg-green-700 hover:shadow-sm',
-    warning: 'bg-yellow-400 text-slate-950 hover:bg-yellow-500 hover:shadow-sm',
-    ghost: 'text-slate-600 dark:text-slate-300 hover:text-blue-700 dark:hover:text-blue-300 hover:bg-blue-50/70 dark:hover:bg-slate-800',
+    warning: 'bg-amber-400 text-slate-950 hover:bg-amber-500 hover:shadow-sm',
+    ghost: 'text-slate-600 dark:text-slate-300 hover:text-blue-700 dark:hover:text-cyan-300 hover:bg-blue-50/70 dark:hover:bg-slate-800',
   };
   const sizes: Record<NonNullable<ButtonProps['size']>, string> = {
     sm: 'text-xs px-3 py-1.5 min-h-[34px]',
@@ -189,7 +189,7 @@ export function StatusText({ status }: { status: string }) {
       'principal_pending',
     ].includes(normalized)
   ) {
-    color = 'text-yellow-700 dark:text-amber-400';
+    color = 'text-amber-700 dark:text-amber-400';
   } else if (
     ['suspended', 'expired', 'absent', 'overdue', 'cancelled', 'withdrawn', 'rejected', 'inactive', 'archived', 'dismissed'].includes(
       normalized,
@@ -197,7 +197,7 @@ export function StatusText({ status }: { status: string }) {
   ) {
     color = 'text-red-700 dark:text-red-400';
   } else if (['reviewed', 'submitted', 'promoted', 'transferred', 'new'].includes(normalized)) {
-    color = 'text-blue-700 dark:text-blue-400';
+    color = 'text-blue-700 dark:text-cyan-400';
   }
 
   const label = status
@@ -208,7 +208,7 @@ export function StatusText({ status }: { status: string }) {
 }
 
 // ============================================================================
-// Single-Elevation Metric Card (Blue / Red / Green / Yellow Top Accent Rule)
+// Single-Elevation Metric Card (SJ Logo Spectrum Top Accent Rule)
 // ============================================================================
 export function StatCard({
   label,
@@ -219,32 +219,40 @@ export function StatCard({
   label: string;
   value: string | number;
   subtext?: string;
-  tone?: 'default' | 'blue' | 'green' | 'yellow' | 'red' | 'teal' | 'amber';
+  tone?: 'default' | 'blue' | 'cyan' | 'violet' | 'sunset' | 'green' | 'yellow' | 'red' | 'teal' | 'amber';
 }) {
   const valColor =
     tone === 'blue'
       ? 'text-blue-700 dark:text-blue-400'
-      : tone === 'green' || tone === 'teal'
-        ? 'text-green-700 dark:text-emerald-400'
-        : tone === 'yellow' || tone === 'amber'
-          ? 'text-yellow-700 dark:text-amber-400'
-          : tone === 'red'
-            ? 'text-red-700 dark:text-red-400'
-            : 'text-[#0F295C] dark:text-slate-100';
+      : tone === 'cyan' || tone === 'teal'
+        ? 'text-sky-700 dark:text-cyan-400'
+        : tone === 'violet'
+          ? 'text-purple-700 dark:text-purple-400'
+          : tone === 'sunset' || tone === 'yellow' || tone === 'amber'
+            ? 'text-amber-700 dark:text-amber-400'
+            : tone === 'green'
+              ? 'text-green-700 dark:text-emerald-400'
+              : tone === 'red'
+                ? 'text-rose-700 dark:text-rose-400'
+                : 'text-[#0B1128] dark:text-slate-100';
 
   const topAccent =
     tone === 'blue'
       ? 'bg-blue-600'
-      : tone === 'green' || tone === 'teal'
-        ? 'bg-green-600'
-        : tone === 'yellow' || tone === 'amber'
-          ? 'bg-yellow-400'
-          : tone === 'red'
-            ? 'bg-red-600'
-            : 'bg-blue-600/80';
+      : tone === 'cyan' || tone === 'teal'
+        ? 'bg-cyan-500'
+        : tone === 'violet'
+          ? 'bg-purple-600'
+          : tone === 'sunset' || tone === 'yellow' || tone === 'amber'
+            ? 'bg-gradient-to-r from-amber-400 to-orange-500'
+            : tone === 'green'
+              ? 'bg-green-600'
+              : tone === 'red'
+                ? 'bg-rose-600'
+                : 'bg-gradient-to-r from-cyan-500 via-blue-600 to-purple-600';
 
   return (
-    <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden flex flex-col justify-between transition-all duration-200 hover:border-blue-200 dark:hover:border-slate-700 hover:shadow-sm">
+    <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden flex flex-col justify-between transition-all duration-200 hover:border-blue-200 dark:hover:border-indigo-700/80 hover:shadow-sm">
       <div className={`h-1 w-full ${topAccent}`} aria-hidden="true" />
       <div className="p-5 flex flex-col justify-between gap-2 flex-1">
         <p className="text-xs font-medium text-slate-500 dark:text-slate-400">{label}</p>

@@ -836,7 +836,7 @@ export function ExcelImportModal({
                         <p className="font-semibold text-slate-900">
                           Row {r.rowNumber}: {r.name || '(Missing Name)'}
                           <span className="font-normal text-slate-500">
-                            {' '}· <span className="font-mono text-[#0F295C] font-semibold">{r.staffId}</span> · {r.email}
+                            {' '}· <span className="font-mono text-[#0B1128] font-semibold">{r.staffId}</span> · {r.email}
                             {r.subjects.length > 0 ? ` · Subject: ${r.subjects.join(', ')}` : ''}
                             {r.assignedClassLabels.length > 0
                               ? ` · Classes: ${r.assignedClassLabels.join(', ')}`

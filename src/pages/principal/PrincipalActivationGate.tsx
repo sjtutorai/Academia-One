@@ -642,7 +642,8 @@ export function PrincipalActivationGate({
   if (!isActivated) {
     return (
       <div className="min-h-screen bg-[#F8FAFC] flex flex-col">
-        <header className="bg-[#0F295C] text-white border-b border-blue-900">
+        <header className="bg-[#0B1128] text-white border-b border-indigo-950">
+          <div className="h-0.5 w-full sj-spectrum-bar" />
           <div className="max-w-5xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
             <BrandLogo size="sm" tone="dark" />
             <Button variant="secondary" size="sm" onClick={() => logout()}>
@@ -655,7 +656,7 @@ export function PrincipalActivationGate({
         <div className="flex-1 flex items-center justify-center p-4 sm:p-6">
           <div className="max-w-lg w-full bg-white border border-slate-200 rounded-2xl p-8 shadow-sm space-y-6">
             <div className="flex items-start gap-3.5">
-              <div className="w-11 h-11 rounded-xl bg-blue-50 border border-blue-200 text-[#0F295C] flex items-center justify-center shrink-0">
+              <div className="w-11 h-11 rounded-xl bg-indigo-50 border border-indigo-200 text-[#0B1128] flex items-center justify-center shrink-0">
                 <KeyRound className="w-5 h-5" />
               </div>
               <div>
@@ -720,12 +721,13 @@ export function PrincipalActivationGate({
   // ============================================================================
   return (
     <div className="min-h-screen bg-[#F8FAFC] pb-16">
-      <header className="bg-[#0F295C] text-white border-b border-blue-900">
+      <header className="bg-[#0B1128] text-white border-b border-indigo-950">
+        <div className="h-0.5 w-full sj-spectrum-bar" />
         <div className="max-w-5xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3">
             <BrandLogo size="sm" tone="dark" />
-            <span className="text-blue-300/60 hidden sm:inline">/</span>
-            <span className="text-xs text-blue-100 hidden sm:inline">
+            <span className="text-indigo-400/60 hidden sm:inline">/</span>
+            <span className="text-xs text-slate-300 hidden sm:inline">
               Initial School Setup · {school.name} ({effectivePrefix})
             </span>
           </div>

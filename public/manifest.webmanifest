@@ -8,42 +8,18 @@
   "display": "standalone",
   "orientation": "any",
   "background_color": "#F8FAFC",
-  "theme_color": "#0F295C",
+  "theme_color": "#0B1128",
   "categories": ["education", "productivity"],
   "icons": [
     {
-      "src": "/favicon-48x48.png",
-      "sizes": "48x48",
+      "src": "https://i.ibb.co/9k6JdTSB/Vibrant-Gradient-SJ-Logo.png",
+      "sizes": "1254x1254",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "/favicon-96x96.png",
-      "sizes": "96x96",
-      "type": "image/png",
-      "purpose": "any"
-    },
-    {
-      "src": "/favicon-144x144.png",
-      "sizes": "144x144",
-      "type": "image/png",
-      "purpose": "any"
-    },
-    {
-      "src": "/pwa-192x192.png",
-      "sizes": "192x192",
-      "type": "image/png",
-      "purpose": "any"
-    },
-    {
-      "src": "/pwa-512x512.png",
-      "sizes": "512x512",
-      "type": "image/png",
-      "purpose": "any"
-    },
-    {
-      "src": "/pwa-maskable-512x512.png",
-      "sizes": "512x512",
+      "src": "https://i.ibb.co/9k6JdTSB/Vibrant-Gradient-SJ-Logo.png",
+      "sizes": "any",
       "type": "image/png",
       "purpose": "maskable"
     }

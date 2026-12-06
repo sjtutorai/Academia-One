@@ -134,7 +134,7 @@ export function SignInPage() {
   const busy = submitting || googleSubmitting;
 
   return (
-    <div className="min-h-[100dvh] bg-gradient-to-br from-[#F8FAFC] via-[#EFF4FB] to-[#E8EEF8] dark:from-slate-950 dark:via-slate-900 dark:to-slate-950 flex flex-col justify-center py-8 sm:py-12 px-4 sm:px-6 safe-top safe-bottom transition-colors duration-200">
+    <div className="min-h-[100dvh] bg-gradient-to-br from-[#F8FAFC] via-[#EEF2FF] to-[#E6ECFA] dark:from-[#070B18] dark:via-[#0B1128] dark:to-[#070B18] flex flex-col justify-center py-8 sm:py-12 px-4 sm:px-6 safe-top safe-bottom transition-colors duration-200">
       <div className="max-w-md w-full mx-auto">
         <div className="flex items-center justify-between mb-6">
           <Link
@@ -153,10 +153,11 @@ export function SignInPage() {
           transition={{ duration: 0.28, ease: MOTION_EASE.out }}
           className="bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 rounded-xl overflow-hidden shadow-sm"
         >
+          <div className="h-1 w-full sj-spectrum-bar" />
           <div className="p-6 sm:p-8">
           <div className="mb-6">
             <BrandLogo size="md" tone={isDark ? 'dark' : 'light'} />
-            <h1 className="text-xl font-bold font-display text-[#0F295C] dark:text-white mt-4">Sign in to your account</h1>
+            <h1 className="text-xl font-bold font-display text-[#0B1128] dark:text-white mt-4">Sign in to your account</h1>
             <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
               Enter your credentials. You will be routed automatically to your authorized portal.
             </p>
@@ -402,7 +403,7 @@ export function SignUpPage() {
   };
 
   return (
-    <div className="min-h-[100dvh] bg-gradient-to-br from-[#F8FAFC] via-[#EFF4FB] to-[#E8EEF8] flex flex-col justify-center py-8 sm:py-12 px-4 sm:px-6 safe-top safe-bottom">
+    <div className="min-h-[100dvh] bg-gradient-to-br from-[#F8FAFC] via-[#EEF2FF] to-[#E6ECFA] flex flex-col justify-center py-8 sm:py-12 px-4 sm:px-6 safe-top safe-bottom">
       <div className="max-w-md w-full mx-auto">
         <Link
           to="/"
@@ -418,10 +419,11 @@ export function SignUpPage() {
           transition={{ duration: 0.28, ease: MOTION_EASE.out }}
           className="bg-white border border-slate-200/90 rounded-xl overflow-hidden shadow-sm"
         >
+          <div className="h-1 w-full sj-spectrum-bar" />
           <div className="p-6 sm:p-8">
           <div className="mb-6">
             <BrandLogo size="md" />
-            <h1 className="text-xl font-bold font-display text-[#0F295C] mt-4">Create your account</h1>
+            <h1 className="text-xl font-bold font-display text-[#0B1128] mt-4">Create your account</h1>
             <p className="text-sm text-slate-500 mt-1">
               Sign up with email and password. School administrators can link your account to your school roster.
             </p>
@@ -728,19 +730,22 @@ export function EmailVerificationPage() {
 
   if (!loading && !firebaseUser && !oobCode) {
     return (
-      <div className="min-h-[100dvh] bg-gradient-to-br from-[#F8FAFC] via-[#EFF4FB] to-[#E8EEF8] flex items-center justify-center p-4 safe-top safe-bottom">
-        <div className="max-w-md w-full bg-white border border-slate-200 rounded-xl p-6 sm:p-8 shadow-sm text-center space-y-4">
-          <div className="flex justify-center">
-            <BrandLogo size="sm" />
-          </div>
-          <h1 className="text-lg font-bold font-display text-[#0F295C]">Sign in to verify your email</h1>
-          <p className="text-sm text-slate-500">
-            Sign in with your Email &amp; Password credentials to check or resend your verification email.
-          </p>
-          <div className="flex justify-center gap-3 pt-2">
-            <Button variant="navy" onClick={() => navigate('/login')}>
-              Go to Sign In
-            </Button>
+      <div className="min-h-[100dvh] bg-gradient-to-br from-[#F8FAFC] via-[#EEF2FF] to-[#E6ECFA] flex items-center justify-center p-4 safe-top safe-bottom">
+        <div className="max-w-md w-full bg-white border border-slate-200 rounded-xl overflow-hidden shadow-sm text-center">
+          <div className="h-1 w-full sj-spectrum-bar" />
+          <div className="p-6 sm:p-8 space-y-4">
+            <div className="flex justify-center">
+              <BrandLogo size="sm" />
+            </div>
+            <h1 className="text-lg font-bold font-display text-[#0B1128]">Sign in to verify your email</h1>
+            <p className="text-sm text-slate-500">
+              Sign in with your Email &amp; Password credentials to check or resend your verification email.
+            </p>
+            <div className="flex justify-center gap-3 pt-2">
+              <Button variant="navy" onClick={() => navigate('/login')}>
+                Go to Sign In
+              </Button>
+            </div>
           </div>
         </div>
       </div>
@@ -748,24 +753,25 @@ export function EmailVerificationPage() {
   }
 
   return (
-    <div className="min-h-[100dvh] bg-gradient-to-br from-[#F8FAFC] via-[#EFF4FB] to-[#E8EEF8] flex flex-col justify-center py-8 sm:py-12 px-4 safe-top safe-bottom">
+    <div className="min-h-[100dvh] bg-gradient-to-br from-[#F8FAFC] via-[#EEF2FF] to-[#E6ECFA] flex flex-col justify-center py-8 sm:py-12 px-4 safe-top safe-bottom">
       <motion.div
         initial={prefersReducedMotion ? false : { opacity: 0, scale: 0.98, y: 8 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
         transition={{ duration: 0.26, ease: MOTION_EASE.out }}
         className="max-w-md w-full mx-auto bg-white border border-slate-200 rounded-xl overflow-hidden shadow-sm"
       >
+        <div className="h-1 w-full sj-spectrum-bar" />
         <div className="p-6 sm:p-8 space-y-5">
           <div className="flex items-center justify-between gap-3">
             <BrandLogo size="sm" />
-            <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-teal-700">
+            <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-blue-600">
               <Mail className="w-4 h-4" />
               Email Verification
             </span>
           </div>
 
           <div>
-            <h1 className="text-xl font-bold font-display text-[#0F295C]">Verify your email address</h1>
+            <h1 className="text-xl font-bold font-display text-[#0B1128]">Verify your email address</h1>
             <p className="text-sm text-slate-500 mt-1.5 leading-relaxed">
               We sent a verification link to{' '}
               <span className="font-semibold text-slate-900">{firebaseUser?.email || activeUser?.email || 'your email'}</span>.
@@ -869,7 +875,7 @@ export function FirebaseAuthActionPage() {
 
   return (
     <div className="min-h-[100dvh] bg-slate-50 flex flex-col items-center justify-center p-6">
-      <div className="w-9 h-9 rounded-lg border-2 border-slate-200 border-t-[#0F295C] animate-spin" />
+      <div className="w-9 h-9 rounded-lg border-2 border-slate-200 border-t-[#0B1128] animate-spin" />
       <p className="text-xs font-medium text-slate-500 mt-4">Processing your secure link…</p>
     </div>
   );
@@ -958,13 +964,14 @@ export function ForgotPasswordPage() {
   };
 
   return (
-    <div className="min-h-[100dvh] bg-gradient-to-br from-[#F8FAFC] via-[#EFF4FB] to-[#E8EEF8] dark:from-slate-950 dark:via-slate-900 dark:to-slate-950 flex flex-col justify-center py-8 sm:py-12 px-4 safe-top safe-bottom">
+    <div className="min-h-[100dvh] bg-gradient-to-br from-[#F8FAFC] via-[#EEF2FF] to-[#E6ECFA] dark:from-[#070B18] dark:via-[#0B1128] dark:to-[#070B18] flex flex-col justify-center py-8 sm:py-12 px-4 safe-top safe-bottom">
       <motion.div
         initial={prefersReducedMotion ? false : { opacity: 0, scale: 0.98, y: 8 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
         transition={{ duration: 0.26, ease: MOTION_EASE.out }}
         className="max-w-md w-full mx-auto bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden shadow-sm"
       >
+        <div className="h-1 w-full sj-spectrum-bar" />
         <div className="p-6 sm:p-8">
           <div className="flex items-center justify-between gap-3 mb-5">
             <BrandLogo size="sm" tone={isDark ? 'dark' : 'light'} />
@@ -973,7 +980,7 @@ export function ForgotPasswordPage() {
               Back to Sign In
             </Link>
           </div>
-          <h1 className="text-xl font-bold font-display text-[#0F295C] dark:text-white">Reset your password</h1>
+          <h1 className="text-xl font-bold font-display text-[#0B1128] dark:text-white">Reset your password</h1>
           <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
             Enter your registered email address and we will send you a secure password reset link.
           </p>
@@ -1182,16 +1189,18 @@ export function ResetPasswordPage() {
   const isUnauthenticatedWithoutCode = !isEmailResetFlow && !activeUser;
 
   return (
-    <div className="min-h-[100dvh] bg-gradient-to-br from-[#F8FAFC] via-[#EFF4FB] to-[#E8EEF8] dark:from-slate-950 dark:via-slate-900 dark:to-slate-950 flex items-center justify-center p-4 safe-top safe-bottom">
+    <div className="min-h-[100dvh] bg-gradient-to-br from-[#F8FAFC] via-[#EEF2FF] to-[#E6ECFA] dark:from-[#070B18] dark:via-[#0B1128] dark:to-[#070B18] flex items-center justify-center p-4 safe-top safe-bottom">
       <motion.div
         initial={prefersReducedMotion ? false : { opacity: 0, scale: 0.98, y: 8 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
         transition={{ duration: 0.26, ease: MOTION_EASE.out }}
-        className="max-w-md w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 sm:p-8 shadow-sm"
+        className="max-w-md w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden shadow-sm"
       >
+        <div className="h-1 w-full sj-spectrum-bar" />
+        <div className="p-6 sm:p-8">
         <div className="flex items-center justify-between gap-3 mb-4">
           <BrandLogo size="sm" tone={isDark ? 'dark' : 'light'} />
-          <div className="flex items-center gap-1.5 text-teal-700 dark:text-teal-400">
+          <div className="flex items-center gap-1.5 text-cyan-600 dark:text-cyan-400">
             <Lock className="w-4 h-4" />
             <span className="text-xs font-semibold">Password Security</span>
           </div>
@@ -1199,7 +1208,7 @@ export function ResetPasswordPage() {
 
         {verifyingCode ? (
           <div className="py-8 text-center space-y-3">
-            <div className="w-8 h-8 rounded-lg border-2 border-slate-200 dark:border-slate-700 border-t-[#0F295C] dark:border-t-blue-400 animate-spin mx-auto" />
+            <div className="w-8 h-8 rounded-lg border-2 border-slate-200 dark:border-slate-700 border-t-[#0B1128] dark:border-t-cyan-400 animate-spin mx-auto" />
             <p className="text-xs text-slate-500 dark:text-slate-400">Verifying your password reset link…</p>
           </div>
         ) : codeError ? (
@@ -1254,7 +1263,7 @@ export function ResetPasswordPage() {
           </div>
         ) : (
           <>
-            <h1 className="text-xl font-bold font-display text-[#0F295C] dark:text-white">
+            <h1 className="text-xl font-bold font-display text-[#0B1128] dark:text-white">
               {isEmailResetFlow ? 'Choose a new password' : 'Set your permanent password'}
             </h1>
             <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
@@ -1318,6 +1327,7 @@ export function ResetPasswordPage() {
             </form>
           </>
         )}
+        </div>
       </motion.div>
     </div>
   );

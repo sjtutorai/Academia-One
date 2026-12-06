@@ -943,7 +943,7 @@ export function PrincipalStudentsView({
                       </p>
                     </div>
                     {st.accessCode ? (
-                      <span className="font-mono text-[11px] font-bold text-[#0F295C] bg-slate-100 px-2 py-0.5 rounded shrink-0">
+                      <span className="font-mono text-[11px] font-bold text-[#0B1128] bg-slate-100 px-2 py-0.5 rounded shrink-0">
                         {st.accessCode}
                       </span>
                     ) : (
@@ -961,7 +961,7 @@ export function PrincipalStudentsView({
                     <button
                       type="button"
                       onClick={() => openFourCodesModal(st)}
-                      className="inline-flex items-center gap-1 font-medium text-slate-600 hover:text-[#0F295C] cursor-pointer"
+                      className="inline-flex items-center gap-1 font-medium text-slate-600 hover:text-[#0B1128] cursor-pointer"
                     >
                       <Eye className="w-3 h-3" /> View 4 Codes
                     </button>
@@ -1026,7 +1026,7 @@ export function PrincipalStudentsView({
                   <td className="py-3 px-4">
                     <div className="flex flex-wrap items-center gap-1.5">
                       {st.accessCode ? (
-                        <span className="font-mono text-xs font-bold text-[#0F295C] bg-slate-100 px-2 py-0.5 rounded tabular-nums">
+                        <span className="font-mono text-xs font-bold text-[#0B1128] bg-slate-100 px-2 py-0.5 rounded tabular-nums">
                           {st.accessCode}
                         </span>
                       ) : (
@@ -1058,7 +1058,7 @@ export function PrincipalStudentsView({
                       <button
                         type="button"
                         onClick={() => openFourCodesModal(st)}
-                        className="p-1 text-slate-400 hover:text-[#0F295C] cursor-pointer"
+                        className="p-1 text-slate-400 hover:text-[#0B1128] cursor-pointer"
                         title="View all 4 login codes"
                       >
                         <Eye className="w-3.5 h-3.5" />
@@ -1156,7 +1156,7 @@ export function PrincipalStudentsView({
                   onClick={() => setAssignCodeMode(mode)}
                   className={`py-2 px-3 text-xs font-semibold rounded-lg border transition-colors cursor-pointer ${
                     assignCodeMode === mode
-                      ? 'bg-[#0F295C] text-white border-[#0F295C]'
+                      ? 'bg-[#0B1128] text-white border-[#0B1128]'
                       : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
                   }`}
                 >
@@ -1168,7 +1168,7 @@ export function PrincipalStudentsView({
             {assignCodeMode === 'auto' && (
               <div className="p-4 rounded-xl bg-teal-50/70 border border-teal-200 space-y-1">
                 <p className="text-xs font-medium text-teal-800">Next Available School Student Code</p>
-                <p className="text-xl font-mono font-bold text-[#0F295C] tabular-nums">
+                <p className="text-xl font-mono font-bold text-[#0B1128] tabular-nums">
                   {computeNextAutoCode()}
                 </p>
                 <p className="text-[11px] text-teal-700">
@@ -1448,7 +1448,7 @@ export function PrincipalStudentsView({
                 onClick={() => initTransferModal(transferStudent, 'transfer')}
                 className={`py-2.5 px-3 text-xs font-semibold rounded-lg border transition-colors cursor-pointer ${
                   transferType === 'transfer'
-                    ? 'bg-[#0F295C] text-white border-[#0F295C]'
+                    ? 'bg-[#0B1128] text-white border-[#0B1128]'
                     : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
                 }`}
               >
@@ -1459,7 +1459,7 @@ export function PrincipalStudentsView({
                 onClick={() => initTransferModal(transferStudent, 'promote')}
                 className={`py-2.5 px-3 text-xs font-semibold rounded-lg border transition-colors cursor-pointer ${
                   transferType === 'promote'
-                    ? 'bg-[#0F295C] text-white border-[#0F295C]'
+                    ? 'bg-[#0B1128] text-white border-[#0B1128]'
                     : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
                 }`}
               >
@@ -2653,7 +2653,7 @@ export function PrincipalClassesSubjectsView({
                     <h3 className="text-base font-bold font-display text-slate-900 mt-1">{c.name}</h3>
                     <p className="text-xs text-slate-700 mt-1.5">
                       Class Teacher:{' '}
-                      <strong className="font-semibold text-[#0F295C]">{c.classTeacherName || 'Unassigned'}</strong>
+                      <strong className="font-semibold text-[#0B1128]">{c.classTeacherName || 'Unassigned'}</strong>
                     </p>
                     <p className="text-xs text-slate-500 mt-0.5">Room: {c.roomName || 'Unassigned'}</p>
 
@@ -2837,7 +2837,7 @@ export function PrincipalClassesSubjectsView({
 
               <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
                 {/* Interactive Class Teacher Card */}
-                <div className="p-3.5 rounded-xl bg-[#0F295C] text-white space-y-2">
+                <div className="p-3.5 rounded-xl bg-[#0B1128] text-white space-y-2 border border-indigo-950">
                   <div className="flex items-center justify-between gap-2">
                     <p className="text-[11px] font-medium text-teal-300 uppercase tracking-wider">Class Teacher</p>
                     {detailClassTeacher && (
@@ -2932,7 +2932,7 @@ export function PrincipalClassesSubjectsView({
                   onSubmit={handleQuickAddSubjectInDetail}
                   className="p-3.5 rounded-xl bg-blue-50/60 dark:bg-slate-800/90 border border-blue-200/80 dark:border-slate-700 space-y-2.5"
                 >
-                  <p className="text-xs font-semibold text-[#0F295C] dark:text-blue-300 flex items-center gap-1.5">
+                  <p className="text-xs font-semibold text-[#0B1128] dark:text-blue-300 flex items-center gap-1.5">
                     <BookOpen className="w-3.5 h-3.5" />
                     Add Subject &amp; Assign Teacher for {detailClass.name}
                   </p>
@@ -3055,7 +3055,7 @@ export function PrincipalClassesSubjectsView({
                           <td className="py-2.5 px-3 font-mono tabular-nums text-slate-600">#{st.rollNumber}</td>
                           <td className="py-2.5 px-3 font-semibold text-slate-900">{st.name}</td>
                           <td className="py-2.5 px-3 font-mono text-slate-600">{st.admissionNumber}</td>
-                          <td className="py-2.5 px-3 font-mono font-bold text-[#0F295C]">
+                          <td className="py-2.5 px-3 font-mono font-bold text-[#0B1128]">
                             {st.accessCode || <span className="text-amber-700 font-sans font-medium">Unassigned</span>}
                           </td>
                           <td className="py-2.5 px-3"><StatusText status={st.status} /></td>
@@ -3089,7 +3089,7 @@ export function PrincipalClassesSubjectsView({
                                     }),
                                   )
                                 }
-                                className="p-1 text-slate-400 hover:text-[#0F295C] cursor-pointer"
+                                className="p-1 text-slate-400 hover:text-[#0B1128] cursor-pointer"
                                 title="View all 4 login codes"
                               >
                                 <Eye className="w-3.5 h-3.5" />
@@ -3409,7 +3409,7 @@ export function PrincipalClassesSubjectsView({
                   return (
                     <div key={grp.gradeLevel} className="space-y-1.5">
                       <div className="flex items-center justify-between">
-                        <span className="text-xs font-semibold text-[#0F295C]">{grp.gradeLevel}</span>
+                        <span className="text-xs font-semibold text-[#0B1128]">{grp.gradeLevel}</span>
                         <button
                           type="button"
                           onClick={() => {
@@ -3447,7 +3447,7 @@ export function PrincipalClassesSubjectsView({
                               }}
                               className={`px-2.5 py-1 text-xs rounded-lg border font-medium transition-colors cursor-pointer ${
                                 isSelected
-                                  ? 'bg-[#0F295C] text-white border-[#0F295C]'
+                                  ? 'bg-[#0B1128] text-white border-[#0B1128]'
                                   : 'bg-white text-slate-700 border-slate-200 hover:border-teal-400'
                               }`}
                             >

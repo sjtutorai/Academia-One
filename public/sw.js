@@ -1,12 +1,7 @@
-const CACHE_NAME = 'sj-academia-one-shell-v2';
+const CACHE_NAME = 'sj-academia-one-shell-v5';
 const STATIC_ASSETS = [
   '/',
-  '/manifest.webmanifest',
-  '/logo.png',
-  '/apple-touch-icon.png',
-  '/pwa-192x192.png',
-  '/pwa-512x512.png',
-  '/pwa-maskable-512x512.png',
+  '/manifest.webmanifest?v=4',
 ];
 
 self.addEventListener('install', (event) => {
@@ -36,13 +31,22 @@ self.addEventListener('fetch', (event) => {
 
   const url = new URL(request.url);
 
-  // Never intercept cross-origin APIs (Firebase Auth, Firestore, Google Maps, fonts)
+  // Never intercept cross-origin APIs, backend routes, or Google site verification files
   if (url.origin !== self.location.origin) return;
   if (url.pathname.startsWith('/api/')) return;
-  // Never intercept Google site verification HTML files
   if (/^\/google[a-z0-9]+\.html$/i.test(url.pathname)) return;
 
-  // Network-first for HTML navigation so users always get fresh app state, with cached SPA fallback
+  // Never intercept Vite dev server modules or unbundled source files (/src/*, /@vite/*, .ts/.tsx)
+  if (
+    url.pathname.startsWith('/src/') ||
+    url.pathname.startsWith('/@') ||
+    url.pathname.startsWith('/node_modules/') ||
+    /\.(ts|tsx|jsx)(\?.*)?$/i.test(url.pathname)
+  ) {
+    return;
+  }
+
+  // Network-first for HTML navigation so users always get fresh app state & CSS hashes
   if (request.mode === 'navigate') {
     event.respondWith(
       fetch(request)
@@ -58,8 +62,11 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Stale-while-revalidate for same-origin static assets (JS, CSS, images, icons)
-  if (/\.(js|css|png|jpg|jpeg|svg|ico|woff2?|webmanifest)$/i.test(url.pathname)) {
+  // Cache hashed production Vite bundles (/assets/*) and brand/PWA icon assets
+  const isHashedAsset = /^\/assets\/.+-[a-zA-Z0-9_-]{6,}\.(js|css)$/i.test(url.pathname);
+  const isStaticMedia = /\.(png|jpg|jpeg|svg|ico|woff2?|webmanifest)$/i.test(url.pathname);
+
+  if (isHashedAsset || isStaticMedia) {
     event.respondWith(
       caches.match(request).then((cached) => {
         const networkFetch = fetch(request)

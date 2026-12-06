@@ -459,14 +459,15 @@ export default function JoinSchoolPage() {
 
   return (
     <div className="min-h-screen bg-slate-50 pb-16">
-      <header className="bg-[#0F295C] text-white border-b border-blue-900/60">
+      <header className="bg-[#0B1128] text-white border-b border-indigo-950">
+        <div className="h-0.5 w-full sj-spectrum-bar" />
         <div className="max-w-4xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
           <Link to="/" className="hover:opacity-90 transition-opacity">
             <BrandLogo size="sm" tone="dark" />
           </Link>
           <div className="flex items-center gap-3 text-xs">
-            <span className="text-blue-100/80 hidden sm:inline">{activeUser.email}</span>
-            <Link to="/application-status" className="text-[#FACC15] hover:text-yellow-300 font-medium">
+            <span className="text-slate-300 hidden sm:inline">{activeUser.email}</span>
+            <Link to="/application-status" className="text-amber-300 hover:text-amber-200 font-medium">
               Track Application
             </Link>
             <button
@@ -475,7 +476,7 @@ export default function JoinSchoolPage() {
                 await logout();
                 navigate('/login');
               }}
-              className="inline-flex items-center gap-1 text-blue-100/80 hover:text-white cursor-pointer"
+              className="inline-flex items-center gap-1 text-slate-300 hover:text-white cursor-pointer"
             >
               <LogOut className="w-3.5 h-3.5" /> Sign Out
             </button>
@@ -508,7 +509,7 @@ export default function JoinSchoolPage() {
           <div className="bg-blue-50/80 border border-blue-200 rounded-xl p-5 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <p className="text-xs font-bold text-[#0F295C] uppercase tracking-wide">
+                <p className="text-xs font-bold text-[#0B1128] uppercase tracking-wide">
                   Your Institution Registration Application
                 </p>
                 <p className="text-xs text-slate-600 mt-0.5">
@@ -646,7 +647,7 @@ export default function JoinSchoolPage() {
                 onClick={() => setJoinMode('student_four_codes')}
                 className={`px-4 py-3.5 text-xs sm:text-sm font-semibold flex items-center justify-center gap-2 border-b-2 transition-colors cursor-pointer ${
                   joinMode === 'student_four_codes'
-                    ? 'bg-white text-[#0F295C] border-teal-600'
+                    ? 'bg-white text-[#0B1128] border-blue-600'
                     : 'text-slate-500 border-transparent hover:text-slate-800'
                 }`}
               >
@@ -658,7 +659,7 @@ export default function JoinSchoolPage() {
                 onClick={() => setJoinMode('staff_single_code')}
                 className={`px-4 py-3.5 text-xs sm:text-sm font-semibold flex items-center justify-center gap-2 border-b-2 transition-colors cursor-pointer ${
                   joinMode === 'staff_single_code'
-                    ? 'bg-white text-[#0F295C] border-teal-600'
+                    ? 'bg-white text-[#0B1128] border-blue-600'
                     : 'text-slate-500 border-transparent hover:text-slate-800'
                 }`}
               >

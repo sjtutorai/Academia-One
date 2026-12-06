@@ -15,11 +15,33 @@ console.error = (...args: unknown[]) => {
   }
 };
 
-// Register service worker for cross-device PWA installability
+// Keep PWA Service Worker enabled in production builds, and purge any stale SW caches in Vite dev mode
 if ('serviceWorker' in navigator) {
-  window.addEventListener('load', () => {
-    navigator.serviceWorker.register('/sw.js').catch(() => undefined);
-  });
+  if (import.meta.env.DEV) {
+    const hadController = Boolean(navigator.serviceWorker.controller);
+    navigator.serviceWorker
+      .getRegistrations()
+      .then((regs) => Promise.all(regs.map((reg) => reg.unregister())))
+      .then(() =>
+        typeof caches !== 'undefined'
+          ? caches.keys().then((keys) => Promise.all(keys.map((k) => caches.delete(k))))
+          : undefined,
+      )
+      .then(() => {
+        if (hadController && !sessionStorage.getItem('sj_dev_sw_reset')) {
+          sessionStorage.setItem('sj_dev_sw_reset', '1');
+          window.location.reload();
+        }
+      })
+      .catch(() => undefined);
+  } else {
+    window.addEventListener('load', () => {
+      navigator.serviceWorker
+        .register('/sw.js')
+        .then((reg) => reg.update().catch(() => undefined))
+        .catch(() => undefined);
+    });
+  }
 }
 
 createRoot(document.getElementById('root')!).render(<App />);

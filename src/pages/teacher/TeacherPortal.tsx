@@ -714,7 +714,7 @@ function TeacherClassesView({
                     <td className="py-3 px-4 font-mono text-xs tabular-nums text-slate-600">{st.rollNumber}</td>
                     <td className="py-3 px-4 font-medium text-slate-900">{st.name}</td>
                     <td className="py-3 px-4 font-mono text-xs text-slate-600">{st.admissionNumber}</td>
-                    <td className="py-3 px-4 font-mono text-xs font-bold text-[#0F295C]">
+                    <td className="py-3 px-4 font-mono text-xs font-bold text-[#0B1128]">
                       {st.accessCode || '—'}
                     </td>
                     <td className="py-3 px-4 text-xs text-slate-600">
