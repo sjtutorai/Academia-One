@@ -102,21 +102,8 @@ async function startServer() {
     next();
   });
 
-  // Same-origin favicon and brand icon proxy sourced directly from SJ_LOGO_SOURCE_URL
-  const FAVICON_ROUTES = [
-    '/api/favicon',
-    '/favicon.ico',
-    '/favicon.png',
-    '/favicon-48x48.png',
-    '/favicon-96x96.png',
-    '/favicon-144x144.png',
-    '/favicon-192x192.png',
-    '/apple-touch-icon.png',
-    '/apple-touch-icon-precomposed.png',
-    '/logo.png',
-  ];
-
-  app.get(FAVICON_ROUTES, async (req, res) => {
+  // Same-origin brand logo proxy sourced from SJ_LOGO_SOURCE_URL (static favicons are served from /public)
+  app.get(['/api/favicon', '/logo.png'], async (req, res) => {
     try {
       const isIco = req.path.endsWith('.ico') || req.query.format === 'ico';
       const payload = await getSjFaviconPayload(isIco ? 'ico' : 'png');

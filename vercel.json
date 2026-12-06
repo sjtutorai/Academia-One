@@ -55,38 +55,6 @@
   ],
   "rewrites": [
     {
-      "source": "/favicon.ico",
-      "destination": "/api/favicon?format=ico"
-    },
-    {
-      "source": "/favicon.png",
-      "destination": "/api/favicon"
-    },
-    {
-      "source": "/favicon-48x48.png",
-      "destination": "/api/favicon"
-    },
-    {
-      "source": "/favicon-96x96.png",
-      "destination": "/api/favicon"
-    },
-    {
-      "source": "/favicon-144x144.png",
-      "destination": "/api/favicon"
-    },
-    {
-      "source": "/favicon-192x192.png",
-      "destination": "/api/favicon"
-    },
-    {
-      "source": "/apple-touch-icon.png",
-      "destination": "/api/favicon"
-    },
-    {
-      "source": "/apple-touch-icon-precomposed.png",
-      "destination": "/api/favicon"
-    },
-    {
       "source": "/logo.png",
       "destination": "/api/favicon"
     },
@@ -99,7 +67,7 @@
       "destination": "/googlee648bd7d4ad0dfeb.html"
     },
     {
-      "source": "/((?!assets/|favicon\\.ico|favicon\\.png|favicon-.*\\.png|pwa-.*\\.png|apple-touch-icon.*\\.png|logo\\.png|manifest\\.webmanifest|robots\\.txt|sitemap\\.xml|sw\\.js|googlee648bd7d4ad0dfeb\\.html).*)",
+      "source": "/((?!assets/|favicon\\.ico|favicon\\.png|favicon-.*\\.png|icon-maskable-.*\\.png|pwa-.*\\.png|apple-touch-icon.*\\.png|logo\\.png|manifest\\.webmanifest|robots\\.txt|sitemap\\.xml|sw\\.js|googlee648bd7d4ad0dfeb\\.html).*)",
       "destination": "/index.html"
     }
   ]
