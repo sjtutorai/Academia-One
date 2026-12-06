@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Routes, Route, Navigate } from 'react-router-dom';
+import { Routes, Route, Navigate, useNavigate } from 'react-router-dom';
 import { motion, useReducedMotion } from 'motion/react';
 import {
   LayoutDashboard,
@@ -36,6 +36,7 @@ import {
   Image as ImageIcon,
   Trash2,
   X,
+  Search,
 } from 'lucide-react';
 import {
   collection,
@@ -120,7 +121,7 @@ const TEACHER_NAV: NavItem[] = [
   { id: 'classes', label: 'My Classes', path: '/teacher/classes', icon: BookOpen },
   { id: 'student-codes', label: 'Class Student Codes', path: '/teacher/student-codes', icon: KeyRound },
   { id: 'approvals', label: 'Student Approvals', path: '/teacher/approvals', icon: UserCheck },
-  { id: 'attendance', label: 'Attendance', path: '/teacher/attendance', icon: ClipboardCheck },
+  { id: 'attendance', label: 'Student Attendance', path: '/teacher/attendance', icon: ClipboardCheck },
   { id: 'homework', label: 'Homework & Reviews', path: '/teacher/homework', icon: ClipboardList },
   { id: 'marks', label: 'Exams & Marks', path: '/teacher/marks', icon: Award },
   { id: 'materials', label: 'Learning Materials', path: '/teacher/materials', icon: FolderOpen },
@@ -156,19 +157,35 @@ export default function TeacherPortal() {
       ...(activeUser?.assignedClassIds || []),
       ...(teacherProfile?.assignedClassIds || []),
     ]);
-    if (teacherProfile?.id) {
-      data.classes.forEach((c) => {
-        if (c.classTeacherId === teacherProfile.id) ids.add(c.id);
-      });
-      data.subjects.forEach((s) => {
-        if (s.teacherId === teacherProfile.id) ids.add(s.classId);
-      });
-      data.timetable.forEach((p) => {
-        if (p.teacherId === teacherProfile.id) ids.add(p.classId);
-      });
+    if (teacherProfile?.classTeacherOfClassId) {
+      ids.add(teacherProfile.classTeacherOfClassId);
     }
+    const displayNameLower = activeUser?.displayName?.trim().toLowerCase() || '';
+    const profileNameLower = teacherProfile?.name?.trim().toLowerCase() || '';
+    const matchesName = (name?: string) => {
+      const n = (name || '').trim().toLowerCase();
+      return Boolean(n && ((displayNameLower && n === displayNameLower) || (profileNameLower && n === profileNameLower)));
+    };
+    const matchesTeacherId = (tid?: string) =>
+      Boolean(tid && ((teacherProfile?.id && tid === teacherProfile.id) || (activeUser?.uid && tid === activeUser.uid)));
+
+    data.classes.forEach((c) => {
+      if (matchesTeacherId(c.classTeacherId) || matchesName(c.classTeacherName)) {
+        ids.add(c.id);
+      }
+    });
+    data.subjects.forEach((s) => {
+      if (matchesTeacherId(s.teacherId) || matchesName(s.teacherName)) {
+        ids.add(s.classId);
+      }
+    });
+    data.timetable.forEach((p) => {
+      if (matchesTeacherId(p.teacherId) || matchesName(p.teacherName)) {
+        ids.add(p.classId);
+      }
+    });
     return ids;
-  }, [activeUser?.assignedClassIds, teacherProfile, data.classes, data.subjects, data.timetable]);
+  }, [activeUser?.assignedClassIds, activeUser?.uid, activeUser?.displayName, teacherProfile, data.classes, data.subjects, data.timetable]);
 
   const scopedData = useMemo<SchoolDataBundle>(() => {
     const inClass = (cid?: string) => Boolean(cid && assignedClassSet.has(cid));
@@ -273,6 +290,9 @@ export default function TeacherPortal() {
               teacherId={teacherProfile?.id || activeUser.uid}
               teacherAttendance={data.teacherAttendance}
               data={scopedData}
+              allClasses={data.classes}
+              allStudents={data.students}
+              allAttendance={data.attendance}
               canWrite={access.canWrite}
             />
           }
@@ -329,6 +349,7 @@ function TeacherOverview({
   allSchoolClasses: SchoolDataBundle['classes'];
   teacherId?: string;
 }) {
+  const navigate = useNavigate();
   if (data.loading) return <SkeletonTable rows={6} cols={4} />;
 
   const today = getTodayDayName();
@@ -341,7 +362,8 @@ function TeacherOverview({
     .filter((ex) => ex.status === 'scheduled' && ex.schedulePublished)
     .sort((a, b) => a.date.localeCompare(b.date));
 
-  const todayDate = new Date().toISOString().slice(0, 10);
+  const now = new Date();
+  const todayDate = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
   const markedTodayCount = data.attendance.filter((a) => a.date === todayDate && a.status === 'submitted').length;
 
   const attendanceProgress =
@@ -363,14 +385,20 @@ function TeacherOverview({
               {data.classes.length} assigned section{data.classes.length === 1 ? '' : 's'} · {data.subjects.length} subjects · {data.students.length} students
             </p>
           </div>
-          {todayPeriods[0] && (
-            <div className="bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-lg px-4 py-2.5 text-xs">
-              <p className="text-slate-500 dark:text-slate-400">Next Scheduled Period ({today})</p>
-              <p className="font-semibold text-slate-900 dark:text-white mt-0.5">
-                {todayPeriods[0].subjectName} · {todayPeriods[0].className} ({todayPeriods[0].startTime}–{todayPeriods[0].endTime})
-              </p>
-            </div>
-          )}
+          <div className="flex flex-wrap items-center gap-3">
+            <Button variant="primary" size="sm" onClick={() => navigate('/teacher/attendance')}>
+              <ClipboardCheck className="w-4 h-4" />
+              Mark Student Attendance
+            </Button>
+            {todayPeriods[0] && (
+              <div className="bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-lg px-4 py-2.5 text-xs">
+                <p className="text-slate-500 dark:text-slate-400">Next Scheduled Period ({today})</p>
+                <p className="font-semibold text-slate-900 dark:text-white mt-0.5">
+                  {todayPeriods[0].subjectName} · {todayPeriods[0].className} ({todayPeriods[0].startTime}–{todayPeriods[0].endTime})
+                </p>
+              </div>
+            )}
+          </div>
         </div>
         <AnimatedAssignedClassesPanel
           assignedClasses={data.classes}
@@ -817,6 +845,9 @@ function TeacherAttendanceView({
   teacherId,
   teacherAttendance,
   data,
+  allClasses,
+  allStudents,
+  allAttendance,
   canWrite,
 }: {
   user: PlatformUser;
@@ -825,10 +856,13 @@ function TeacherAttendanceView({
   teacherId: string;
   teacherAttendance: TeacherAttendanceRecord[];
   data: SchoolDataBundle;
+  allClasses: SchoolDataBundle['classes'];
+  allStudents: SchoolDataBundle['students'];
+  allAttendance: SchoolDataBundle['attendance'];
   canWrite: boolean;
 }) {
   const { pushToast } = useToast();
-  const [activeTab, setActiveTab] = useState<'self' | 'students'>('self');
+  const [activeTab, setActiveTab] = useState<'students' | 'self'>('students');
 
   // ---------- Teacher Self Attendance (100m Geofence + Live Photo + Daily Time Window) ----------
   const [nowTick, setNowTick] = useState(() => Date.now());
@@ -837,7 +871,8 @@ function TeacherAttendanceView({
     return () => window.clearInterval(timer);
   }, []);
 
-  const todayStr = new Date(nowTick).toISOString().slice(0, 10);
+  const todayDateObj = new Date(nowTick);
+  const todayStr = `${todayDateObj.getFullYear()}-${String(todayDateObj.getMonth() + 1).padStart(2, '0')}-${String(todayDateObj.getDate()).padStart(2, '0')}`;
   const allowedRadiusMeters = school?.settings?.attendanceGeofenceMeters || DEFAULT_ATTENDANCE_GEOFENCE_METERS;
   const campusLat = school?.settings?.campusLatitude;
   const campusLng = school?.settings?.campusLongitude;
@@ -1054,28 +1089,84 @@ function TeacherAttendanceView({
   };
 
   // ---------- Class Student Attendance Register ----------
-  const [selectedClassId, setSelectedClassId] = useState(data.classes[0]?.id || '');
-  const activeClassId = selectedClassId || data.classes[0]?.id || '';
+  const assignedClasses = useMemo(() => sortClassesInOrder(data.classes), [data.classes]);
+  const schoolActiveClasses = useMemo(
+    () => sortClassesInOrder(allClasses.filter((c) => c.status !== 'archived')),
+    [allClasses],
+  );
+  const [showAllSchoolClasses, setShowAllSchoolClasses] = useState(false);
+
+  const classOptions = useMemo(() => {
+    if (showAllSchoolClasses || assignedClasses.length === 0) {
+      return schoolActiveClasses;
+    }
+    return assignedClasses;
+  }, [showAllSchoolClasses, assignedClasses, schoolActiveClasses]);
+
+  const [selectedClassId, setSelectedClassId] = useState('');
+  const activeClassId = classOptions.some((c) => c.id === selectedClassId)
+    ? selectedClassId
+    : classOptions[0]?.id || '';
+  const activeClass = classOptions.find((c) => c.id === activeClassId);
+
   const [date, setDate] = useState(todayStr);
+  const [studentSearch, setStudentSearch] = useState('');
   const [entries, setEntries] = useState<AttendanceEntry[]>([]);
   const [saving, setSaving] = useState(false);
 
   const existingRecord = useMemo(
-    () => data.attendance.find((a) => a.classId === activeClassId && a.date === date),
-    [data.attendance, activeClassId, date],
+    () => allAttendance.find((a) => a.classId === activeClassId && a.date === date),
+    [allAttendance, activeClassId, date],
   );
 
   const classStudents = useMemo(
     () =>
-      data.students
+      allStudents
         .filter((s) => s.classId === activeClassId && s.status === 'active')
         .sort((a, b) => a.rollNumber.localeCompare(b.rollNumber, undefined, { numeric: true })),
-    [data.students, activeClassId],
+    [allStudents, activeClassId],
   );
 
   useEffect(() => {
+    if (!activeClassId) {
+      setEntries([]);
+      return;
+    }
+
     if (existingRecord) {
-      setEntries(existingRecord.entries.map((e) => ({ ...e })));
+      const savedByStudentId = new Map<string, AttendanceEntry>();
+      existingRecord.entries.forEach((e) => {
+        savedByStudentId.set(e.studentId, {
+          studentId: e.studentId,
+          studentName: e.studentName,
+          rollNumber: e.rollNumber,
+          status: e.status,
+          ...(e.note ? { note: e.note } : {}),
+        });
+      });
+
+      const merged: AttendanceEntry[] = classStudents.map((st) => {
+        const saved = savedByStudentId.get(st.id);
+        if (saved) {
+          savedByStudentId.delete(st.id);
+          return {
+            studentId: st.id,
+            studentName: st.name,
+            rollNumber: st.rollNumber,
+            status: saved.status,
+            ...(saved.note ? { note: saved.note } : {}),
+          };
+        }
+        return {
+          studentId: st.id,
+          studentName: st.name,
+          rollNumber: st.rollNumber,
+          status: 'present',
+        };
+      });
+
+      savedByStudentId.forEach((extra) => merged.push(extra));
+      setEntries(merged);
     } else {
       setEntries(
         classStudents.map((st) => ({
@@ -1086,49 +1177,99 @@ function TeacherAttendanceView({
         })),
       );
     }
-  }, [existingRecord, classStudents]);
+  }, [activeClassId, existingRecord, classStudents]);
+
+  const filteredEntries = useMemo(() => {
+    const q = studentSearch.trim().toLowerCase();
+    if (!q) return entries;
+    return entries.filter(
+      (e) =>
+        e.studentName.toLowerCase().includes(q) ||
+        e.rollNumber.toLowerCase().includes(q) ||
+        (e.note || '').toLowerCase().includes(q),
+    );
+  }, [entries, studentSearch]);
+
+  const classAttendanceHistory = useMemo(
+    () =>
+      allAttendance
+        .filter((a) => a.classId === activeClassId)
+        .sort((a, b) => b.date.localeCompare(a.date)),
+    [allAttendance, activeClassId],
+  );
+
+  const updateStudentEntry = (
+    studentId: string,
+    patch: Partial<Pick<AttendanceEntry, 'status' | 'note'>>,
+  ) => {
+    setEntries((prev) =>
+      prev.map((item) => (item.studentId === studentId ? { ...item, ...patch } : item)),
+    );
+  };
 
   const markAll = (status: AttendanceEntry['status']) => {
     setEntries((prev) => prev.map((e) => ({ ...e, status })));
   };
 
   const handleSave = async (status: 'draft' | 'submitted') => {
-    if (!activeClassId || entries.length === 0) return;
+    if (!activeClassId || entries.length === 0 || !canWrite) return;
+    if (entries.length > 150) {
+      pushToast('error', 'A single class register cannot exceed 150 student entries.');
+      return;
+    }
+
     setSaving(true);
-    const cls = data.classes.find((c) => c.id === activeClassId);
+    const sanitizedEntries: AttendanceEntry[] = entries.slice(0, 150).map((e) => {
+      const cleanNote = (e.note || '').trim().slice(0, 160);
+      return {
+        studentId: e.studentId,
+        studentName: e.studentName.slice(0, 120),
+        rollNumber: e.rollNumber.slice(0, 24),
+        status: e.status,
+        ...(cleanNote ? { note: cleanNote } : {}),
+      };
+    });
+
+    const deterministicId = `att_${user.schoolId}_${activeClassId}_${date}`
+      .replace(/[^a-zA-Z0-9_-]/g, '_')
+      .slice(0, 128);
+    const targetId = existingRecord?.id || deterministicId;
+
     try {
       if (existingRecord) {
         const nextHistory = [
           ...(existingRecord.editHistory || []),
           {
-            editedBy: user.displayName,
+            editedBy: user.displayName.slice(0, 120),
             editedAt: new Date().toISOString(),
             note: `Updated register (${status})`,
           },
-        ];
+        ].slice(-50);
+
         await updateDoc(doc(db, 'attendanceRecords', existingRecord.id), {
           status,
-          entries,
+          teacherId: teacherId.slice(0, 128),
+          entries: sanitizedEntries,
           editHistory: nextHistory,
           updatedAt: serverTimestamp(),
         });
       } else {
-        const id = generateId('att');
-        await setDoc(doc(db, 'attendanceRecords', id), {
-          id,
+        await setDoc(doc(db, 'attendanceRecords', targetId), {
+          id: targetId,
           schoolId: user.schoolId,
           classId: activeClassId,
-          className: cls?.name || '',
+          className: (activeClass?.name || '').slice(0, 80),
           date,
-          teacherId,
+          teacherId: teacherId.slice(0, 128),
           status,
-          entries,
+          entries: sanitizedEntries,
           editHistory: [],
           createdBy: user.uid,
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
       }
+
       await recordAuditLog({
         schoolId: user.schoolId,
         actorUid: user.uid,
@@ -1136,16 +1277,46 @@ function TeacherAttendanceView({
         actorRole: user.role,
         action: status === 'submitted' ? 'ATTENDANCE_SUBMITTED' : 'ATTENDANCE_DRAFT_SAVED',
         targetType: 'attendance',
-        targetId: existingRecord?.id || `${activeClassId}_${date}`,
-        targetLabel: `${cls?.name || activeClassId} · ${date}`,
-      });
-      pushToast('success', status === 'submitted' ? 'Attendance register submitted.' : 'Attendance saved as draft.');
+        targetId,
+        targetLabel: `${activeClass?.name || activeClassId} · ${date}`,
+      }).catch(() => undefined);
+
+      pushToast(
+        'success',
+        status === 'submitted'
+          ? `Student attendance submitted for ${activeClass?.name || 'class'} (${date}).`
+          : `Student attendance draft saved for ${activeClass?.name || 'class'} (${date}).`,
+      );
     } catch (err) {
       pushToast('error', 'Failed to save attendance register.');
-      handleFirestoreError(err, OperationType.WRITE, 'attendanceRecords');
+      handleFirestoreError(err, OperationType.WRITE, `attendanceRecords/${targetId}`);
     } finally {
       setSaving(false);
     }
+  };
+
+  const handleExportClassAttendanceCsv = () => {
+    if (!activeClass || classAttendanceHistory.length === 0) return;
+    const rows: (string | number)[][] = [];
+    classAttendanceHistory.forEach((rec) => {
+      rec.entries.forEach((entry) => {
+        rows.push([
+          rec.date,
+          rec.className || activeClass.name,
+          entry.rollNumber,
+          entry.studentName,
+          entry.status,
+          entry.note || '',
+          rec.status,
+        ]);
+      });
+    });
+    exportToCsv(
+      `attendance_${(activeClass.code || activeClass.name).replace(/[^a-zA-Z0-9_-]/g, '_')}.csv`,
+      ['Date', 'Class', 'RollNumber', 'StudentName', 'AttendanceStatus', 'Note', 'RegisterStatus'],
+      rows,
+    );
+    pushToast('success', `Exported ${rows.length} student attendance entries to CSV.`);
   };
 
   const summary = {
@@ -1162,18 +1333,6 @@ function TeacherAttendanceView({
         <div className="inline-flex p-1 bg-slate-100 dark:bg-slate-800 rounded-xl text-xs font-semibold">
           <button
             type="button"
-            onClick={() => setActiveTab('self')}
-            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg transition-colors cursor-pointer ${
-              activeTab === 'self'
-                ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-sm'
-                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-            }`}
-          >
-            <MapPin className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
-            My Daily Attendance ({allowedRadiusMeters}m + Photo)
-          </button>
-          <button
-            type="button"
             onClick={() => {
               stopCamera();
               setActiveTab('students');
@@ -1185,7 +1344,19 @@ function TeacherAttendanceView({
             }`}
           >
             <ClipboardCheck className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
-            Class Student Attendance
+            Student Attendance Register
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('self')}
+            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg transition-colors cursor-pointer ${
+              activeTab === 'self'
+                ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-sm'
+                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+            }`}
+          >
+            <MapPin className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
+            My Daily Check-In ({allowedRadiusMeters}m + Photo)
           </button>
         </div>
 
@@ -1545,53 +1716,113 @@ function TeacherAttendanceView({
         </div>
       ) : (
         <div className="space-y-5">
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 flex flex-wrap items-end justify-between gap-4">
-            <div className="flex flex-wrap items-end gap-3">
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Assigned Class</label>
-                <select
-                  value={activeClassId}
-                  onChange={(e) => setSelectedClassId(e.target.value)}
-                  className="text-sm border border-slate-300 dark:border-slate-700 rounded-lg px-3 py-2 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100"
-                >
-                  {data.classes.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name}
-                    </option>
-                  ))}
-                </select>
+          {/* Controls Header */}
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-4">
+            <div className="flex flex-wrap items-end justify-between gap-4">
+              <div className="flex flex-wrap items-end gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                    {showAllSchoolClasses || assignedClasses.length === 0 ? 'School Class' : 'Assigned Class'}
+                  </label>
+                  <select
+                    value={activeClassId}
+                    onChange={(e) => setSelectedClassId(e.target.value)}
+                    className="text-sm border border-slate-300 dark:border-slate-700 rounded-lg px-3 py-2 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 min-w-[180px]"
+                  >
+                    {classOptions.length === 0 ? (
+                      <option value="">No active classes found</option>
+                    ) : (
+                      classOptions.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.name} ({c.code})
+                        </option>
+                      ))
+                    )}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Attendance Date</label>
+                  <input
+                    type="date"
+                    value={date}
+                    onChange={(e) => setDate(e.target.value)}
+                    className="text-sm border border-slate-300 dark:border-slate-700 rounded-lg px-3 py-2 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100"
+                  />
+                </div>
+                <div className="min-w-[210px]">
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Find Student</label>
+                  <div className="relative">
+                    <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="text"
+                      value={studentSearch}
+                      onChange={(e) => setStudentSearch(e.target.value)}
+                      placeholder="Name or Roll #…"
+                      className="w-full text-sm border border-slate-300 dark:border-slate-700 rounded-lg pl-8 pr-3 py-2 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100"
+                    />
+                  </div>
+                </div>
               </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Attendance Date</label>
-                <input
-                  type="date"
-                  value={date}
-                  onChange={(e) => setDate(e.target.value)}
-                  className="text-sm border border-slate-300 dark:border-slate-700 rounded-lg px-3 py-2 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100"
-                />
-              </div>
-              {existingRecord && (
-                <div className="pb-2 text-xs text-slate-500 dark:text-slate-400">
-                  Existing register loaded · <StatusText status={existingRecord.status} />
+
+              {canWrite && (
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    disabled={entries.length === 0}
+                    onClick={() => markAll('present')}
+                  >
+                    Mark All Present
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    disabled={entries.length === 0}
+                    onClick={() => markAll('absent')}
+                  >
+                    Mark All Absent
+                  </Button>
+                  <Button variant="secondary" size="sm" disabled={saving || entries.length === 0} onClick={() => handleSave('draft')}>
+                    <Save className="w-4 h-4" />
+                    Save Draft
+                  </Button>
+                  <Button variant="primary" size="sm" disabled={saving || entries.length === 0} onClick={() => handleSave('submitted')}>
+                    <CheckCircle2 className="w-4 h-4" />
+                    {saving ? 'Saving…' : existingRecord ? 'Update Submission' : 'Submit Attendance'}
+                  </Button>
                 </div>
               )}
             </div>
 
-            {canWrite && (
-              <div className="flex flex-wrap items-center gap-2">
-                <Button variant="ghost" size="sm" onClick={() => markAll('present')}>
-                  Mark All Present
-                </Button>
-                <Button variant="secondary" size="sm" disabled={saving || entries.length === 0} onClick={() => handleSave('draft')}>
-                  <Save className="w-4 h-4" />
-                  Save Draft
-                </Button>
-                <Button variant="primary" size="sm" disabled={saving || entries.length === 0} onClick={() => handleSave('submitted')}>
-                  <CheckCircle2 className="w-4 h-4" />
-                  {existingRecord ? 'Update Submission' : 'Submit Attendance'}
-                </Button>
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-100 dark:border-slate-800 text-xs">
+              <div className="flex flex-wrap items-center gap-3 text-slate-600 dark:text-slate-400">
+                <span>
+                  Register Status:{' '}
+                  {existingRecord ? (
+                    <StatusText status={existingRecord.status} />
+                  ) : (
+                    <span className="font-semibold text-slate-700 dark:text-slate-200">New Register ({entries.length} students)</span>
+                  )}
+                </span>
+                {existingRecord?.editHistory && existingRecord.editHistory.length > 0 && (
+                  <span className="text-[11px] text-slate-400">
+                    · {existingRecord.editHistory.length} edit{existingRecord.editHistory.length === 1 ? '' : 's'} logged
+                  </span>
+                )}
               </div>
-            )}
+
+              {schoolActiveClasses.length > assignedClasses.length && assignedClasses.length > 0 && (
+                <label className="inline-flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={showAllSchoolClasses}
+                    onChange={(e) => setShowAllSchoolClasses(e.target.checked)}
+                    className="rounded border-slate-300 text-teal-600"
+                  />
+                  Include other school classes (substitution coverage)
+                </label>
+              )}
+            </div>
           </div>
 
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
@@ -1604,47 +1835,152 @@ function TeacherAttendanceView({
           {entries.length === 0 ? (
             <EmptyState
               title="No Active Students in Selected Class"
-              description="Select an assigned class with active enrolled students to mark daily attendance."
+              description={
+                classOptions.length === 0
+                  ? 'No active classes have been created for your school yet.'
+                  : 'Select a class with active enrolled students to add and submit daily attendance.'
+              }
             />
           ) : (
             <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
-              <div className="divide-y divide-slate-100 dark:divide-slate-800">
-                {entries.map((entry, idx) => (
-                  <div key={entry.studentId} className="px-5 py-3 flex flex-wrap items-center justify-between gap-3">
-                    <div>
-                      <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">{entry.studentName}</p>
-                      <p className="text-xs text-slate-500 dark:text-slate-400 font-mono">Roll #{entry.rollNumber}</p>
-                    </div>
-                    <div className="flex items-center gap-1.5">
-                      {(['present', 'absent', 'late', 'excused'] as const).map((st) => (
-                        <button
-                          key={st}
-                          type="button"
-                          disabled={!canWrite}
-                          onClick={() => {
-                            const next = [...entries];
-                            next[idx] = { ...entry, status: st };
-                            setEntries(next);
-                          }}
-                          className={`px-3 py-1.5 rounded-lg text-xs font-semibold capitalize border transition-colors cursor-pointer ${
-                            entry.status === st
-                              ? st === 'present'
-                                ? 'bg-emerald-600 text-white border-emerald-600'
-                                : st === 'absent'
-                                  ? 'bg-red-600 text-white border-red-600'
-                                  : st === 'late'
-                                    ? 'bg-amber-600 text-white border-amber-600'
-                                    : 'bg-blue-600 text-white border-blue-600'
-                              : 'bg-white dark:bg-slate-950 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800'
-                          }`}
-                        >
-                          {st}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                ))}
+              <div className="px-5 py-3 bg-slate-50 dark:bg-slate-800/70 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
+                <span>
+                  Showing {filteredEntries.length} of {entries.length} student{entries.length === 1 ? '' : 's'} · {activeClass?.name || 'Class'}
+                </span>
+                <span>Tap Present, Absent, Late, or Excused then Submit</span>
               </div>
+              {filteredEntries.length === 0 ? (
+                <div className="p-6 text-center text-xs text-slate-500 dark:text-slate-400">
+                  No students matched &ldquo;{studentSearch}&rdquo;.
+                </div>
+              ) : (
+                <div className="divide-y divide-slate-100 dark:divide-slate-800">
+                  {filteredEntries.map((entry) => (
+                    <div key={entry.studentId} className="px-5 py-3 flex flex-wrap items-center justify-between gap-3">
+                      <div className="min-w-[180px]">
+                        <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">{entry.studentName}</p>
+                        <p className="text-xs text-slate-500 dark:text-slate-400 font-mono">Roll #{entry.rollNumber}</p>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2 flex-1 justify-end">
+                        {canWrite && (
+                          <input
+                            type="text"
+                            value={entry.note || ''}
+                            onChange={(e) => updateStudentEntry(entry.studentId, { note: e.target.value })}
+                            placeholder="Optional remark…"
+                            maxLength={160}
+                            className="w-40 sm:w-48 text-xs border border-slate-200 dark:border-slate-700 rounded-lg px-2.5 py-1.5 bg-slate-50 dark:bg-slate-950 text-slate-700 dark:text-slate-200"
+                          />
+                        )}
+                        <div className="flex items-center gap-1.5">
+                          {(['present', 'absent', 'late', 'excused'] as const).map((st) => (
+                            <button
+                              key={st}
+                              type="button"
+                              disabled={!canWrite}
+                              onClick={() => updateStudentEntry(entry.studentId, { status: st })}
+                              className={`px-3 py-1.5 rounded-lg text-xs font-semibold capitalize border transition-colors cursor-pointer ${
+                                entry.status === st
+                                  ? st === 'present'
+                                    ? 'bg-emerald-600 text-white border-emerald-600'
+                                    : st === 'absent'
+                                      ? 'bg-red-600 text-white border-red-600'
+                                      : st === 'late'
+                                        ? 'bg-amber-600 text-white border-amber-600'
+                                        : 'bg-blue-600 text-white border-blue-600'
+                                  : 'bg-white dark:bg-slate-950 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800'
+                              }`}
+                            >
+                              {st}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Recent Attendance Registers for Selected Class */}
+          {activeClassId && (
+            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+              <div className="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/70 flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-sm font-bold font-display text-slate-900 dark:text-slate-100">
+                    Recent Attendance Registers — {activeClass?.name || 'Class'} ({classAttendanceHistory.length})
+                  </h3>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    Click Load / Edit on any past date to review or adjust attendance entries.
+                  </p>
+                </div>
+                {classAttendanceHistory.length > 0 && (
+                  <Button variant="secondary" size="sm" onClick={handleExportClassAttendanceCsv}>
+                    <Download className="w-3.5 h-3.5" />
+                    Export Class CSV
+                  </Button>
+                )}
+              </div>
+              {classAttendanceHistory.length === 0 ? (
+                <div className="p-6 text-center text-xs text-slate-500 dark:text-slate-400">
+                  No attendance registers recorded yet for {activeClass?.name || 'this class'}. Submit today&apos;s attendance above to start the log.
+                </div>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead className="border-b border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400">
+                      <tr>
+                        <th className="py-2.5 px-4 font-semibold">Date</th>
+                        <th className="py-2.5 px-4 font-semibold">Present</th>
+                        <th className="py-2.5 px-4 font-semibold">Absent</th>
+                        <th className="py-2.5 px-4 font-semibold">Late</th>
+                        <th className="py-2.5 px-4 font-semibold">Excused</th>
+                        <th className="py-2.5 px-4 font-semibold">Status</th>
+                        <th className="py-2.5 px-4 font-semibold text-right">Action</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                      {classAttendanceHistory.slice(0, 20).map((rec) => {
+                        const pCount = rec.entries.filter((e) => e.status === 'present').length;
+                        const aCount = rec.entries.filter((e) => e.status === 'absent').length;
+                        const lCount = rec.entries.filter((e) => e.status === 'late').length;
+                        const exCount = rec.entries.filter((e) => e.status === 'excused').length;
+                        const isSelectedDate = rec.date === date;
+                        return (
+                          <tr
+                            key={rec.id}
+                            className={`hover:bg-slate-50/70 dark:hover:bg-slate-800/40 ${
+                              isSelectedDate ? 'bg-teal-50/50 dark:bg-teal-950/20' : ''
+                            }`}
+                          >
+                            <td className="py-2.5 px-4 font-mono tabular-nums font-semibold text-slate-900 dark:text-slate-100">
+                              {rec.date}
+                            </td>
+                            <td className="py-2.5 px-4 tabular-nums font-semibold text-emerald-700 dark:text-emerald-400">{pCount}</td>
+                            <td className="py-2.5 px-4 tabular-nums font-semibold text-red-600 dark:text-red-400">{aCount}</td>
+                            <td className="py-2.5 px-4 tabular-nums text-amber-600 dark:text-amber-400">{lCount}</td>
+                            <td className="py-2.5 px-4 tabular-nums text-blue-600 dark:text-blue-400">{exCount}</td>
+                            <td className="py-2.5 px-4">
+                              <StatusText status={rec.status} />
+                            </td>
+                            <td className="py-2.5 px-4 text-right">
+                              <Button
+                                variant={isSelectedDate ? 'ghost' : 'secondary'}
+                                size="sm"
+                                disabled={isSelectedDate}
+                                onClick={() => setDate(rec.date)}
+                              >
+                                {isSelectedDate ? 'Loaded' : 'Load / Edit'}
+                              </Button>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
             </div>
           )}
         </div>

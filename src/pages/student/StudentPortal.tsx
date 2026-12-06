@@ -128,7 +128,7 @@ export default function StudentPortal() {
 
   // Personal attendance history extracted strictly for this student
   const personalAttendance = useMemo(() => {
-    const records: { date: string; status: 'present' | 'absent' | 'late' | 'excused'; className: string }[] = [];
+    const records: { date: string; status: 'present' | 'absent' | 'late' | 'excused'; className: string; note?: string }[] = [];
     scopedData.attendance.forEach((rec) => {
       const entry = rec.entries.find(
         (e) =>
@@ -140,6 +140,7 @@ export default function StudentPortal() {
           date: rec.date,
           status: entry.status,
           className: rec.className || myClass?.name || '',
+          note: entry.note,
         });
       }
     });
@@ -289,7 +290,7 @@ function StudentOverview({
   studentProfile?: StudentProfile;
   classNameLabel: string;
   data: SchoolDataBundle;
-  personalAttendance: { date: string; status: 'present' | 'absent' | 'late' | 'excused'; className: string }[];
+  personalAttendance: { date: string; status: 'present' | 'absent' | 'late' | 'excused'; className: string; note?: string }[];
 }) {
   if (data.loading) return <SkeletonTable rows={5} cols={4} />;
 
@@ -965,7 +966,7 @@ function StudentExamsResultsView({ data }: { data: SchoolDataBundle }) {
 function StudentAttendanceView({
   personalAttendance,
 }: {
-  personalAttendance: { date: string; status: 'present' | 'absent' | 'late' | 'excused'; className: string }[];
+  personalAttendance: { date: string; status: 'present' | 'absent' | 'late' | 'excused'; className: string; note?: string }[];
 }) {
   const present = personalAttendance.filter((a) => a.status === 'present').length;
   const late = personalAttendance.filter((a) => a.status === 'late').length;
@@ -1026,6 +1027,7 @@ function StudentAttendanceView({
                   <th className="py-3 px-4 font-semibold">Date</th>
                   <th className="py-3 px-4 font-semibold">Class</th>
                   <th className="py-3 px-4 font-semibold">Recorded Status</th>
+                  <th className="py-3 px-4 font-semibold">Teacher Note</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -1036,6 +1038,7 @@ function StudentAttendanceView({
                     <td className="py-3 px-4">
                       <StatusText status={row.status} />
                     </td>
+                    <td className="py-3 px-4 text-xs text-slate-500">{row.note || '—'}</td>
                   </tr>
                 ))}
               </tbody>
