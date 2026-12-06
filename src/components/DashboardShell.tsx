@@ -162,7 +162,7 @@ export function DashboardShell({
         </div>
       )}
 
-      <nav className="flex-1 overflow-y-auto py-2 px-2 space-y-0.5">
+      <nav className="flex-1 overflow-y-auto no-scrollbar py-2 px-2 space-y-0.5">
         {navItems.map((item) => {
           const Icon = item.icon;
           const active =
@@ -174,7 +174,7 @@ export function DashboardShell({
               to={item.path}
               onClick={() => isMobile && setMobileOpen(false)}
               title={collapsed && !isMobile ? item.label : undefined}
-              className={`group relative flex items-center gap-2.5 px-3 py-2 rounded-lg text-[13px] font-medium transition-colors duration-150 ${
+              className={`group relative flex items-center gap-2.5 px-3 py-2 lg:py-1.5 rounded-lg text-[13px] font-medium transition-colors duration-150 ${
                 active
                   ? 'text-white'
                   : 'text-slate-300 hover:bg-indigo-900/50 hover:text-white'
