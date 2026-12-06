@@ -12,8 +12,9 @@ import { SJBrandPreloader } from './components/ui/SJBrandPreloader';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { NotificationProvider } from './contexts/NotificationContext';
 import { ThemeProvider } from './contexts/ThemeContext';
+import { LoginTransitionProvider, useLoginTransition } from './contexts/LoginTransitionContext';
 import { getSchoolAccessMode, ROLE_LABELS } from './lib/permissions';
-import { getPageEntranceVariants } from './lib/motion';
+import { getPageEntranceVariants, MOTION_EASE } from './lib/motion';
 import LandingPage from './pages/LandingPage';
 import SchoolRegistrationPage from './pages/SchoolRegistrationPage';
 import ApplicationStatusPage from './pages/ApplicationStatusPage';
@@ -119,6 +120,7 @@ function AccessDeniedRoute() {
 function AppRoutes() {
   const location = useLocation();
   const prefersReducedMotion = useReducedMotion();
+  const { isZoomingToLogin } = useLoginTransition();
   const pageVariants = getPageEntranceVariants(prefersReducedMotion);
 
   // Keep portal root transitions key-scoped by top-level portal segment so DashboardShell sidebar remains stable across internal portal navigation
@@ -128,12 +130,23 @@ function AppRoutes() {
 
   return (
     <motion.div
-      key={transitionKey}
-      variants={pageVariants}
-      initial={isPortal ? false : 'initial'}
-      animate="animate"
+      animate={
+        prefersReducedMotion
+          ? undefined
+          : isZoomingToLogin
+            ? { scale: 0.965, opacity: 0.42 }
+            : { scale: 1, opacity: 1 }
+      }
+      transition={{ duration: 0.26, ease: MOTION_EASE.out }}
+      className="origin-center"
     >
-      <Routes location={location}>
+      <motion.div
+        key={transitionKey}
+        variants={pageVariants}
+        initial={isPortal ? false : 'initial'}
+        animate="animate"
+      >
+        <Routes location={location}>
         {/* Public Website, School & Institute Registration & Application Status Routes */}
         <Route path="/" element={<LandingPage />} />
         <Route path="/register-school" element={<SchoolRegistrationPage defaultCategory="school" />} />
@@ -208,6 +221,7 @@ function AppRoutes() {
         {/* Fallback */}
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
+      </motion.div>
     </motion.div>
   );
 }
@@ -244,12 +258,14 @@ export default function App() {
           )}
           <BrowserRouter>
             <ToastProvider>
-              <AuthProvider>
-                <NotificationProvider>
-                  <AppRoutes />
-                  <OfflineIndicator />
-                </NotificationProvider>
-              </AuthProvider>
+              <LoginTransitionProvider>
+                <AuthProvider>
+                  <NotificationProvider>
+                    <AppRoutes />
+                    <OfflineIndicator />
+                  </NotificationProvider>
+                </AuthProvider>
+              </LoginTransitionProvider>
             </ToastProvider>
           </BrowserRouter>
         </ThemeProvider>

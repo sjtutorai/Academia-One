@@ -12,6 +12,7 @@ import {
   RefreshCw,
   LogOut,
   AlertTriangle,
+  Loader2,
 } from 'lucide-react';
 import {
   applyActionCode,
@@ -21,16 +22,18 @@ import {
 import { auth } from '../lib/firebase';
 import { useAuth } from '../contexts/AuthContext';
 import { ThemeToggleButton, useTheme } from '../contexts/ThemeContext';
-import { ROLE_HOME_ROUTES } from '../lib/permissions';
+import { ROLE_HOME_ROUTES, ROLE_LABELS } from '../lib/permissions';
 import {
   getErrorShakeVariants,
   MOTION_EASE,
+  MOTION_SPRING,
 } from '../lib/motion';
 import { Button, GoogleLogo, useToast } from '../components/ui/Primitives';
-import { BrandLogo } from '../components/ui/BrandLogo';
+import { BrandLogo, SJ_LOGO_URL } from '../components/ui/BrandLogo';
+import type { PlatformUser } from '../types/models';
 
 // ============================================================================
-// Unified Login Page (Strictly NO Role Selector Dropdown)
+// Cinematic Unified Login Page (Email/Username + Password + Google SSO)
 // ============================================================================
 export function SignInPage() {
   const { signInUnified, signInGoogle } = useAuth();
@@ -40,32 +43,66 @@ export function SignInPage() {
   const { pushToast } = useToast();
   const prefersReducedMotion = useReducedMotion();
 
-  const resolvePostLoginRoute = (role: keyof typeof ROLE_HOME_ROUTES) => {
-    const requestedFrom = (location.state as { from?: string } | null)?.from;
-    const rolePrefix = `/${role.replace('_', '-')}/`;
-    if (
-      typeof requestedFrom === 'string' &&
-      requestedFrom.startsWith(rolePrefix) &&
-      !requestedFrom.includes('//')
-    ) {
-      return requestedFrom;
-    }
-    return ROLE_HOME_ROUTES[role];
-  };
+  const resolvePostLoginRoute = React.useCallback(
+    (role: keyof typeof ROLE_HOME_ROUTES) => {
+      const requestedFrom = (location.state as { from?: string } | null)?.from;
+      const rolePrefix = `/${role.replace('_', '-')}/`;
+      if (
+        typeof requestedFrom === 'string' &&
+        requestedFrom.startsWith(rolePrefix) &&
+        !requestedFrom.includes('//')
+      ) {
+        return requestedFrom;
+      }
+      return ROLE_HOME_ROUTES[role];
+    },
+    [location.state],
+  );
 
   const [searchParams] = useSearchParams();
   const passwordJustReset = searchParams.get('reset') === 'success';
+  const cameFromCinematicClick = Boolean(
+    (location.state as { fromCinematicClick?: boolean } | null)?.fromCinematicClick,
+  );
+
+  // Brief centered 70%->100% SJ logo & rotating ring beat when directly landing on /login
+  const [entranceReady, setEntranceReady] = useState<boolean>(() =>
+    Boolean(cameFromCinematicClick || passwordJustReset || prefersReducedMotion),
+  );
+
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [rememberSession, setRememberSession] = useState(true);
+  const [focusedField, setFocusedField] = useState<'identifier' | 'password' | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [googleSubmitting, setGoogleSubmitting] = useState(false);
   const [error, setError] = useState('');
   const [needsEmailSetup, setNeedsEmailSetup] = useState(false);
 
+  // Only populated AFTER genuine Firebase authentication & verification confirmation
+  const [authSuccessUser, setAuthSuccessUser] = useState<PlatformUser | null>(null);
+  const [logoImgFailed, setLogoImgFailed] = useState(false);
+
+  useEffect(() => {
+    if (entranceReady) return;
+    const t = window.setTimeout(() => setEntranceReady(true), 440);
+    return () => window.clearTimeout(t);
+  }, [entranceReady]);
+
+  // Brief post-authentication welcome animation, then route cleanly to verified portal
+  useEffect(() => {
+    if (!authSuccessUser) return;
+    const delay = prefersReducedMotion ? 0 : 720;
+    const t = window.setTimeout(() => {
+      navigate(resolvePostLoginRoute(authSuccessUser.role), { replace: true });
+    }, delay);
+    return () => window.clearTimeout(t);
+  }, [authSuccessUser, navigate, prefersReducedMotion, resolvePostLoginRoute]);
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitting || googleSubmitting || authSuccessUser) return;
     setError('');
     setNeedsEmailSetup(false);
     if (!identifier.trim() || !password) {
@@ -88,7 +125,9 @@ export function SignInPage() {
         }
         if (res.profile.status !== 'active') {
           navigate('/access-denied', {
-            state: { reason: `Your account is currently ${res.profile.status}. Contact your school administrator or platform support.` },
+            state: {
+              reason: `Your account is currently ${res.profile.status}. Contact your school administrator or platform support.`,
+            },
           });
           return;
         }
@@ -98,7 +137,7 @@ export function SignInPage() {
           return;
         }
         pushToast('success', `Signed in as ${res.profile.displayName}`);
-        navigate(resolvePostLoginRoute(res.profile.role), { replace: true });
+        setAuthSuccessUser(res.profile);
       }
     } finally {
       setSubmitting(false);
@@ -106,6 +145,7 @@ export function SignInPage() {
   };
 
   const handleGoogleSignIn = async () => {
+    if (submitting || googleSubmitting || authSuccessUser) return;
     setError('');
     setGoogleSubmitting(true);
     try {
@@ -127,197 +167,404 @@ export function SignInPage() {
           return;
         }
         pushToast('success', `Signed in as ${res.profile.displayName}`);
-        navigate(resolvePostLoginRoute(res.profile.role), { replace: true });
+        setAuthSuccessUser(res.profile);
       }
     } finally {
       setGoogleSubmitting(false);
     }
   };
 
-  const busy = submitting || googleSubmitting;
+  const busy = submitting || googleSubmitting || Boolean(authSuccessUser);
 
   return (
-    <div className="min-h-[100dvh] bg-gradient-to-br from-[#F8FAFC] via-[#EEF2FF] to-[#E0F2FE] dark:from-[#070B18] dark:via-[#0F1838] dark:to-[#131032] animate-gradient-slow flex flex-col justify-center py-8 sm:py-12 px-4 sm:px-6 safe-top safe-bottom transition-colors duration-200">
-      <div className="max-w-md w-full mx-auto">
-        <div className="flex items-center justify-between mb-6">
-          <Link
-            to="/"
-            className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition-colors"
+    <div className="min-h-[100dvh] relative overflow-hidden bg-gradient-to-br from-[#F8FAFC] via-[#EEF2FF] to-[#E0F2FE] dark:from-[#070B18] dark:via-[#0F1838] dark:to-[#131032] animate-gradient-slow flex flex-col justify-center py-8 sm:py-12 px-4 sm:px-6 safe-top safe-bottom transition-colors duration-200">
+      {/* Soft Background Decorative Gradient Effects */}
+      <motion.div
+        initial={prefersReducedMotion ? false : { opacity: 0, scale: 0.9 }}
+        animate={{ opacity: 1, scale: 1 }}
+        transition={{ duration: 0.75, ease: MOTION_EASE.out }}
+        className="pointer-events-none fixed inset-0 overflow-hidden"
+        aria-hidden="true"
+      >
+        <div
+          className="hidden sm:block absolute -top-28 -right-24 w-[420px] h-[420px] rounded-full opacity-25 dark:opacity-30 blur-3xl animate-orb-slow"
+          style={{ background: 'radial-gradient(circle, rgba(0,212,255,0.42) 0%, transparent 70%)' }}
+        />
+        <div
+          className="hidden sm:block absolute -bottom-28 -left-24 w-[420px] h-[420px] rounded-full opacity-20 dark:opacity-28 blur-3xl animate-orb-reverse"
+          style={{ background: 'radial-gradient(circle, rgba(168,85,247,0.42) 0%, transparent 70%)' }}
+        />
+        <div
+          className="hidden md:block absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[540px] h-[540px] rounded-full opacity-15 dark:opacity-20 blur-3xl"
+          style={{ background: 'radial-gradient(circle, rgba(255,107,0,0.22) 0%, transparent 65%)' }}
+        />
+      </motion.div>
+
+      <div className="relative z-10 max-w-md w-full mx-auto">
+        {!authSuccessUser && entranceReady && (
+          <motion.div
+            initial={prefersReducedMotion ? false : { opacity: 0, y: -6 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.28, ease: MOTION_EASE.out }}
+            className="flex items-center justify-between mb-6"
           >
-            <ArrowLeft className="w-3.5 h-3.5" />
-            Back to SJ Academia One
-          </Link>
-          <ThemeToggleButton variant="pill" />
-        </div>
+            <Link
+              to="/"
+              className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition-colors"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              Back to SJ Academia One
+            </Link>
+            <ThemeToggleButton variant="pill" />
+          </motion.div>
+        )}
 
-        <motion.div
-          initial={prefersReducedMotion ? false : { opacity: 0, scale: 0.96, y: 10 }}
-          animate={{ opacity: 1, scale: 1, y: 0 }}
-          transition={{ duration: 0.34, ease: MOTION_EASE.out }}
-          className="bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 rounded-xl overflow-hidden shadow-md"
-        >
-          <div className="h-1 w-full sj-spectrum-bar" />
-          <div className="p-6 sm:p-8">
-          <div className="mb-6">
-            <BrandLogo size="md" tone={isDark ? 'dark' : 'light'} />
-            <h1 className="text-xl font-bold font-display text-[#0B1128] dark:text-white mt-4">Sign in to your account</h1>
-            <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
-              Enter your credentials — verified accounts automatically open their assigned portal.
-            </p>
-          </div>
-
-          {passwordJustReset && (
-            <div className="mb-4 p-3.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-xs text-emerald-900 dark:text-emerald-200 flex items-start gap-2.5">
-              <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
-              <span>Your password has been reset successfully. Sign in below with your new password.</span>
-            </div>
-          )}
-
-          <form onSubmit={handleSubmit} className="space-y-4" noValidate>
-            <div>
-              <label htmlFor="login-id" className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
-                Username or Email
-              </label>
-              <input
-                id="login-id"
-                type="text"
-                autoComplete="username"
-                required
-                disabled={busy}
-                value={identifier}
-                onChange={(e) => setIdentifier(e.target.value)}
-                placeholder="Enter your username or email"
-                className="w-full px-3.5 py-2.5 text-sm bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-lg transition-all duration-200 focus:outline-none focus:border-blue-600 dark:focus:border-cyan-400 focus:ring-2 focus:ring-blue-500/20 disabled:bg-slate-50 dark:disabled:bg-slate-800/60"
-              />
-            </div>
-
-            <div>
-              <div className="flex items-center justify-between mb-1.5">
-                <label htmlFor="login-pw" className="block text-xs font-medium text-slate-700 dark:text-slate-300">
-                  Password
-                </label>
-                <Link
-                  to="/forgot-password"
-                  state={{ email: identifier.includes('@') ? identifier.trim() : '' }}
-                  className="text-xs font-medium text-teal-700 dark:text-blue-400 hover:text-teal-800 dark:hover:text-blue-300 transition-colors"
+        <AnimatePresence mode="wait">
+          {/* Phase A: Centered 70% -> 100% SJ Logo + Rotating Ring Beat (direct /login arrival) */}
+          {!entranceReady ? (
+            <motion.div
+              key="login-logo-centerpiece"
+              initial={{ opacity: 0, scale: 0.7 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 1.06 }}
+              transition={{ duration: 0.34, ease: MOTION_EASE.out }}
+              className="py-20 flex flex-col items-center justify-center text-center"
+            >
+              <div className="relative w-28 h-28 flex items-center justify-center">
+                <div
+                  className="absolute inset-0 rounded-full p-[3px] animate-ring-spin"
+                  style={{
+                    background:
+                      'conic-gradient(from 0deg, #00D4FF, #2563EB, #A855F7, #FF6B00, rgba(255,255,255,0.08) 74%, #00D4FF)',
+                  }}
                 >
-                  Forgot Password?
-                </Link>
-              </div>
-              <div className="relative">
-                <input
-                  id="login-pw"
-                  type={showPassword ? 'text' : 'password'}
-                  autoComplete="current-password"
-                  required
-                  disabled={busy}
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="Enter your password"
-                  className="w-full pl-3.5 pr-10 py-2.5 text-sm bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-lg transition-all duration-200 focus:outline-none focus:border-blue-600 dark:focus:border-cyan-400 focus:ring-2 focus:ring-blue-500/20 disabled:bg-slate-50 dark:disabled:bg-slate-800/60"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowPassword((v) => !v)}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 transition-colors cursor-pointer"
-                  aria-label={showPassword ? 'Hide password' : 'Show password'}
-                >
-                  <AnimatePresence mode="wait" initial={false}>
-                    <motion.span
-                      key={showPassword ? 'hide' : 'show'}
-                      initial={prefersReducedMotion ? false : { opacity: 0, scale: 0.8 }}
-                      animate={{ opacity: 1, scale: 1 }}
-                      exit={prefersReducedMotion ? undefined : { opacity: 0, scale: 0.8 }}
-                      transition={{ duration: 0.14 }}
-                      className="block"
-                    >
-                      {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                    </motion.span>
-                  </AnimatePresence>
-                </button>
-              </div>
-            </div>
-
-            <label className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-400 cursor-pointer select-none">
-              <input
-                type="checkbox"
-                checked={rememberSession}
-                onChange={(e) => setRememberSession(e.target.checked)}
-                className="rounded border-slate-300 dark:border-slate-600 text-teal-600 focus:ring-teal-600"
-              />
-              Keep session active on this trusted device (60 min idle timeout enforced)
-            </label>
-
-            <AnimatePresence>
-              {error && (
-                <motion.div
-                  key={error}
-                  variants={getErrorShakeVariants(prefersReducedMotion)}
-                  initial="initial"
-                  animate="animate"
-                  exit="exit"
-                  role="alert"
-                  className="p-3 rounded-lg bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900/60 text-xs text-red-800 dark:text-red-300 leading-relaxed"
-                >
-                  {error}
-                  {needsEmailSetup && (
-                    <p className="mt-2 text-slate-700 dark:text-slate-300">
-                      Firebase Console path:{' '}
-                      <span className="font-mono">Authentication → Sign-in method → Email/Password → Enable</span>
-                    </p>
+                  <div className="w-full h-full rounded-full bg-slate-100 dark:bg-[#070B18]" />
+                </div>
+                <div className="relative z-10 w-20 h-20 rounded-full bg-white dark:bg-[#0B1128] border border-slate-200 dark:border-cyan-400/25 flex items-center justify-center shadow-lg">
+                  {!logoImgFailed ? (
+                    <img
+                      src={SJ_LOGO_URL}
+                      alt="SJ Academia One"
+                      referrerPolicy="no-referrer"
+                      onError={() => setLogoImgFailed(true)}
+                      className="w-14 h-14 object-contain"
+                      draggable={false}
+                    />
+                  ) : (
+                    <span className="font-display text-2xl font-extrabold sj-spectrum-text">SJ</span>
                   )}
+                </div>
+              </div>
+              <p className="mt-4 text-xs font-semibold tracking-wider uppercase text-slate-600 dark:text-cyan-200">
+                SJ Academia One
+              </p>
+            </motion.div>
+          ) : authSuccessUser ? (
+            /* Phase C: Post-Authentication Welcome Transition (ONLY after real Firebase confirmation) */
+            <motion.div
+              key="login-verified-welcome"
+              initial={prefersReducedMotion ? false : { opacity: 0, scale: 0.92, y: 12 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              transition={{ duration: 0.36, ease: MOTION_EASE.out }}
+              className="bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border border-slate-200/90 dark:border-slate-800 rounded-2xl overflow-hidden shadow-xl p-8 sm:p-10 text-center"
+            >
+              <div className="h-1 w-full sj-spectrum-bar absolute top-0 left-0" />
+              <div className="flex flex-col items-center">
+                <motion.div
+                  initial={prefersReducedMotion ? false : { scale: 0.82, opacity: 0 }}
+                  animate={{ scale: 1, opacity: 1 }}
+                  transition={prefersReducedMotion ? { duration: 0 } : MOTION_SPRING.smooth}
+                  className="relative w-24 h-24 flex items-center justify-center"
+                >
+                  <div
+                    className="absolute inset-0 rounded-full p-[2.5px] animate-ring-spin"
+                    style={{
+                      background:
+                        'conic-gradient(from 0deg, #00D4FF, #2563EB, #A855F7, #FF6B00, rgba(255,255,255,0.08) 72%, #00D4FF)',
+                    }}
+                  >
+                    <div className="w-full h-full rounded-full bg-white dark:bg-slate-900" />
+                  </div>
+                  <div className="relative z-10 w-[72px] h-[72px] rounded-full bg-white dark:bg-[#0B1128] flex items-center justify-center shadow-md">
+                    {!logoImgFailed ? (
+                      <img
+                        src={SJ_LOGO_URL}
+                        alt="SJ Academia One"
+                        referrerPolicy="no-referrer"
+                        onError={() => setLogoImgFailed(true)}
+                        className="w-12 h-12 object-contain"
+                        draggable={false}
+                      />
+                    ) : (
+                      <span className="font-display text-xl font-extrabold sj-spectrum-text">SJ</span>
+                    )}
+                  </div>
                 </motion.div>
-              )}
-            </AnimatePresence>
 
-            <Button type="submit" variant="navy" className="w-full" loading={submitting} disabled={busy}>
-              {submitting ? 'Signing in…' : 'Sign In'}
-            </Button>
-          </form>
+                <motion.div
+                  initial={prefersReducedMotion ? false : { opacity: 0, y: 8 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ duration: 0.3, delay: 0.12, ease: MOTION_EASE.out }}
+                  className="mt-5"
+                >
+                  <p className="text-xs font-semibold uppercase tracking-wider text-blue-600 dark:text-cyan-400">
+                    Authentication Verified
+                  </p>
+                  <h1 className="text-2xl font-bold font-display text-[#0B1128] dark:text-white mt-1">
+                    Welcome back, {authSuccessUser.displayName}
+                  </h1>
+                  <p className="text-sm text-slate-500 dark:text-slate-400 mt-1.5">
+                    Opening your {ROLE_LABELS[authSuccessUser.role]} dashboard…
+                  </p>
+                </motion.div>
+              </div>
+            </motion.div>
+          ) : (
+            /* Phase B: Unified Login Panel Emerging from Behind Logo */
+            <motion.div
+              key="login-panel-shell"
+              initial={prefersReducedMotion ? false : { opacity: 0, scale: 0.91, y: 16 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.94, y: -8 }}
+              transition={{ duration: 0.38, ease: MOTION_EASE.out }}
+              className="bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border border-slate-200/90 dark:border-slate-800 rounded-2xl overflow-hidden shadow-xl"
+            >
+              <div className="h-1 w-full sj-spectrum-bar" />
+              <div className="p-6 sm:p-8">
+                <motion.div
+                  initial={prefersReducedMotion ? false : { opacity: 0, y: 10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ duration: 0.28, delay: 0.04, ease: MOTION_EASE.out }}
+                  className="mb-6"
+                >
+                  <BrandLogo size="md" tone={isDark ? 'dark' : 'light'} />
+                  <h1 className="text-xl sm:text-2xl font-bold font-display text-[#0B1128] dark:text-white mt-4">
+                    Welcome Back
+                  </h1>
+                  <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">
+                    Sign in with your email or username — verified accounts automatically open their assigned portal.
+                  </p>
+                </motion.div>
 
-          <div className="relative my-6">
-            <div className="absolute inset-0 flex items-center">
-              <div className="w-full border-t border-slate-200 dark:border-slate-800" />
-            </div>
-            <div className="relative flex justify-center text-xs">
-              <span className="px-2.5 bg-white dark:bg-slate-900 text-slate-400 dark:text-slate-500">or continue with verified SSO</span>
-            </div>
-          </div>
+                {passwordJustReset && (
+                  <div className="mb-4 p-3.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-xs text-emerald-900 dark:text-emerald-200 flex items-start gap-2.5">
+                    <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
+                    <span>Your password has been reset successfully. Sign in below with your new password.</span>
+                  </div>
+                )}
 
-          <Button
-            type="button"
-            variant="secondary"
-            className="w-full"
-            onClick={handleGoogleSignIn}
-            loading={googleSubmitting}
-            disabled={busy}
-          >
-            {!googleSubmitting && <GoogleLogo className="w-4 h-4 shrink-0" />}
-            {googleSubmitting ? 'Connecting to Google…' : 'Continue with Google'}
-          </Button>
+                <form onSubmit={handleSubmit} className="space-y-4" noValidate>
+                  {/* Sequential Input 1: Email / Username with Animated Focus Gradient Border */}
+                  <motion.div
+                    initial={prefersReducedMotion ? false : { opacity: 0, y: 10 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ duration: 0.28, delay: 0.1, ease: MOTION_EASE.out }}
+                  >
+                    <label htmlFor="login-id" className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
+                      Email or Username
+                    </label>
+                    <div className="relative rounded-lg p-[1.5px] transition-all duration-200">
+                      <span
+                        aria-hidden="true"
+                        className={`pointer-events-none absolute inset-0 rounded-lg sj-spectrum-bar transition-opacity duration-200 ${
+                          focusedField === 'identifier' ? 'opacity-100' : 'opacity-0'
+                        }`}
+                      />
+                      <input
+                        id="login-id"
+                        type="text"
+                        autoComplete="username"
+                        required
+                        disabled={busy}
+                        value={identifier}
+                        onFocus={() => setFocusedField('identifier')}
+                        onBlur={() => setFocusedField((prev) => (prev === 'identifier' ? null : prev))}
+                        onChange={(e) => setIdentifier(e.target.value)}
+                        placeholder="Enter your email or username"
+                        className={`relative z-10 w-full px-3.5 py-2.5 text-sm bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 rounded-[6.5px] border transition-colors duration-200 focus:outline-none disabled:bg-slate-50 dark:disabled:bg-slate-800/60 ${
+                          focusedField === 'identifier'
+                            ? 'border-transparent'
+                            : 'border-slate-300 dark:border-slate-700'
+                        }`}
+                      />
+                    </div>
+                  </motion.div>
 
-          <p className="mt-6 text-center text-xs text-slate-500 dark:text-slate-400">
-            New user?{' '}
-            <Link to="/signup" className="font-semibold text-blue-600 dark:text-cyan-400 hover:text-blue-700 dark:hover:text-cyan-300 transition-colors">
-              Create an Email & Password account
-            </Link>
-          </p>
-          <div className="mt-4 pt-4 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
-            <div className="flex items-center gap-3">
-              <Link to="/register-school" className="hover:text-green-700 dark:hover:text-emerald-400 font-medium transition-colors">
-                Register School
-              </Link>
-              <span className="text-slate-300 dark:text-slate-700">·</span>
-              <Link to="/register-institute" className="hover:text-blue-700 dark:hover:text-blue-400 font-medium transition-colors">
-                Register Institute
-              </Link>
-            </div>
-            <Link to="/application-status" className="hover:text-blue-700 dark:hover:text-cyan-400 font-medium transition-colors">
-              Track Application →
-            </Link>
-          </div>
-          </div>
-        </motion.div>
+                  {/* Sequential Input 2: Password with Animated Focus Gradient Border & Eye Transition */}
+                  <motion.div
+                    initial={prefersReducedMotion ? false : { opacity: 0, y: 10 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ duration: 0.28, delay: 0.16, ease: MOTION_EASE.out }}
+                  >
+                    <div className="flex items-center justify-between mb-1.5">
+                      <label htmlFor="login-pw" className="block text-xs font-medium text-slate-700 dark:text-slate-300">
+                        Password
+                      </label>
+                      <Link
+                        to="/forgot-password"
+                        state={{ email: identifier.includes('@') ? identifier.trim() : '' }}
+                        className="text-xs font-medium text-teal-700 dark:text-blue-400 hover:text-teal-800 dark:hover:text-blue-300 transition-colors"
+                      >
+                        Forgot Password?
+                      </Link>
+                    </div>
+                    <div className="relative rounded-lg p-[1.5px] transition-all duration-200">
+                      <span
+                        aria-hidden="true"
+                        className={`pointer-events-none absolute inset-0 rounded-lg sj-spectrum-bar transition-opacity duration-200 ${
+                          focusedField === 'password' ? 'opacity-100' : 'opacity-0'
+                        }`}
+                      />
+                      <div className="relative z-10">
+                        <input
+                          id="login-pw"
+                          type={showPassword ? 'text' : 'password'}
+                          autoComplete="current-password"
+                          required
+                          disabled={busy}
+                          value={password}
+                          onFocus={() => setFocusedField('password')}
+                          onBlur={() => setFocusedField((prev) => (prev === 'password' ? null : prev))}
+                          onChange={(e) => setPassword(e.target.value)}
+                          placeholder="Enter your password"
+                          className={`w-full pl-3.5 pr-10 py-2.5 text-sm bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 rounded-[6.5px] border transition-colors duration-200 focus:outline-none disabled:bg-slate-50 dark:disabled:bg-slate-800/60 ${
+                            focusedField === 'password'
+                              ? 'border-transparent'
+                              : 'border-slate-300 dark:border-slate-700'
+                          }`}
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowPassword((v) => !v)}
+                          className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 transition-colors cursor-pointer"
+                          aria-label={showPassword ? 'Hide password' : 'Show password'}
+                        >
+                          <AnimatePresence mode="wait" initial={false}>
+                            <motion.span
+                              key={showPassword ? 'hide' : 'show'}
+                              initial={prefersReducedMotion ? false : { opacity: 0, scale: 0.78, rotate: -10 }}
+                              animate={{ opacity: 1, scale: 1, rotate: 0 }}
+                              exit={prefersReducedMotion ? undefined : { opacity: 0, scale: 0.78, rotate: 10 }}
+                              transition={{ duration: 0.15 }}
+                              className="block"
+                            >
+                              {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                            </motion.span>
+                          </AnimatePresence>
+                        </button>
+                      </div>
+                    </div>
+                  </motion.div>
+
+                  <motion.label
+                    initial={prefersReducedMotion ? false : { opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    transition={{ duration: 0.25, delay: 0.22 }}
+                    className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-400 cursor-pointer select-none"
+                  >
+                    <input
+                      type="checkbox"
+                      checked={rememberSession}
+                      onChange={(e) => setRememberSession(e.target.checked)}
+                      className="rounded border-slate-300 dark:border-slate-600 text-blue-600 focus:ring-blue-600"
+                    />
+                    Keep session active on this trusted device (60 min idle timeout enforced)
+                  </motion.label>
+
+                  <AnimatePresence>
+                    {error && (
+                      <motion.div
+                        key={error}
+                        variants={getErrorShakeVariants(prefersReducedMotion)}
+                        initial="initial"
+                        animate="animate"
+                        exit="exit"
+                        role="alert"
+                        className="p-3 rounded-lg bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900/60 text-xs text-red-800 dark:text-red-300 leading-relaxed"
+                      >
+                        {error}
+                        {needsEmailSetup && (
+                          <p className="mt-2 text-slate-700 dark:text-slate-300">
+                            Firebase Console path:{' '}
+                            <span className="font-mono">Authentication → Sign-in method → Email/Password → Enable</span>
+                          </p>
+                        )}
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
+
+                  <motion.button
+                    type="submit"
+                    disabled={busy}
+                    whileHover={busy || prefersReducedMotion ? undefined : { scale: 1.01, y: -1 }}
+                    whileTap={busy || prefersReducedMotion ? undefined : { scale: 0.97 }}
+                    transition={{ duration: 0.16, ease: MOTION_EASE.out }}
+                    className="w-full min-h-[44px] px-5 py-2.5 rounded-xl font-semibold text-sm text-white bg-gradient-to-r from-cyan-500 via-blue-600 to-purple-600 hover:from-cyan-400 hover:via-blue-500 hover:to-purple-500 shadow-md hover:shadow-lg hover:shadow-blue-600/25 transition-all duration-200 inline-flex items-center justify-center gap-2 disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer"
+                  >
+                    {submitting && <Loader2 className="w-4 h-4 animate-spin" />}
+                    <span>{submitting ? 'Signing in…' : 'Sign In'}</span>
+                  </motion.button>
+                </form>
+
+                <div className="relative my-6">
+                  <div className="absolute inset-0 flex items-center">
+                    <div className="w-full border-t border-slate-200 dark:border-slate-800" />
+                  </div>
+                  <div className="relative flex justify-center text-xs">
+                    <span className="px-2.5 bg-white dark:bg-slate-900 text-slate-400 dark:text-slate-500">
+                      or continue with verified SSO
+                    </span>
+                  </div>
+                </div>
+
+                <Button
+                  type="button"
+                  variant="secondary"
+                  className="w-full"
+                  onClick={handleGoogleSignIn}
+                  loading={googleSubmitting}
+                  disabled={busy}
+                >
+                  {!googleSubmitting && <GoogleLogo className="w-4 h-4 shrink-0" />}
+                  {googleSubmitting ? 'Connecting to Google…' : 'Continue with Google'}
+                </Button>
+
+                <p className="mt-6 text-center text-xs text-slate-500 dark:text-slate-400">
+                  New user?{' '}
+                  <Link
+                    to="/signup"
+                    className="font-semibold text-blue-600 dark:text-cyan-400 hover:text-blue-700 dark:hover:text-cyan-300 transition-colors"
+                  >
+                    Create an Email &amp; Password account
+                  </Link>
+                </p>
+                <div className="mt-4 pt-4 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
+                  <div className="flex items-center gap-3">
+                    <Link
+                      to="/register-school"
+                      className="hover:text-green-700 dark:hover:text-emerald-400 font-medium transition-colors"
+                    >
+                      Register School
+                    </Link>
+                    <span className="text-slate-300 dark:text-slate-700">·</span>
+                    <Link
+                      to="/register-institute"
+                      className="hover:text-blue-700 dark:hover:text-blue-400 font-medium transition-colors"
+                    >
+                      Register Institute
+                    </Link>
+                  </div>
+                  <Link
+                    to="/application-status"
+                    className="hover:text-blue-700 dark:hover:text-cyan-400 font-medium transition-colors"
+                  >
+                    Track Application →
+                  </Link>
+                </div>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
       </div>
     </div>
   );

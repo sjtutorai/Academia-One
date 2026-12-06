@@ -50,6 +50,7 @@ import {
   MOTION_EASE,
 } from '../lib/motion';
 import { useAuth } from '../contexts/AuthContext';
+import { LoginTriggerButton } from '../contexts/LoginTransitionContext';
 import { Button, GoogleLogo, useToast } from '../components/ui/Primitives';
 import { BrandLogo } from '../components/ui/BrandLogo';
 import {
@@ -946,9 +947,13 @@ export default function SchoolRegistrationPage({
             <Link to="/application-status" className="text-amber-300 hover:text-amber-200 font-medium transition-colors">
               Track Application
             </Link>
-            <Link to="/login" className="text-slate-300 hover:text-white font-medium transition-colors">
+            <LoginTriggerButton
+              targetPath="/login"
+              variant="link"
+              className="text-slate-300 hover:text-white font-medium transition-colors !px-1 !py-0.5"
+            >
               Sign In
-            </Link>
+            </LoginTriggerButton>
           </div>
         </div>
       </header>

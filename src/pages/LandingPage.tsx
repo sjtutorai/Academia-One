@@ -32,6 +32,7 @@ import {
   VIEWPORT_ONCE,
 } from '../lib/motion';
 import { useAuth } from '../contexts/AuthContext';
+import { LoginTriggerButton } from '../contexts/LoginTransitionContext';
 import { ThemeToggleButton, useTheme } from '../contexts/ThemeContext';
 import { Button, useToast } from '../components/ui/Primitives';
 import { BrandLogo, SJ_LOGO_URL } from '../components/ui/BrandLogo';
@@ -352,14 +353,15 @@ export default function LandingPage() {
                 >
                   Track Application
                 </Link>
-                <Link
-                  to="/login"
-                  className={`nav-link-underline text-sm font-medium transition-colors whitespace-nowrap shrink-0 ${
+                <LoginTriggerButton
+                  targetPath="/login"
+                  variant="link"
+                  className={`nav-link-underline text-sm font-medium transition-colors ${
                     scrolled ? 'text-slate-700 dark:text-slate-200 hover:text-slate-900 dark:hover:text-white' : 'text-slate-200 hover:text-white'
                   }`}
                 >
                   Sign In
-                </Link>
+                </LoginTriggerButton>
                 <Link
                   to="/register-institute"
                   className={`nav-link-underline text-sm font-medium transition-colors whitespace-nowrap shrink-0 ${
@@ -416,9 +418,15 @@ export default function LandingPage() {
               <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-2.5">
                 <PWAInstallButton variant="header" className="w-full" />
                 <div className="flex items-center gap-3">
-                  <Button variant="secondary" className="flex-1" onClick={() => navigate('/login')}>
+                  <LoginTriggerButton
+                    targetPath="/login"
+                    variant="outline"
+                    size="md"
+                    className="flex-1"
+                    onBeforeNavigate={() => setMobileMenuOpen(false)}
+                  >
                     Sign In
-                  </Button>
+                  </LoginTriggerButton>
                   <Button variant="primary" className="flex-1" onClick={() => navigate('/register-school')}>
                     Register School
                   </Button>
@@ -538,9 +546,13 @@ export default function LandingPage() {
               transition={{ duration: 0.45, delay: 0.6 }}
               className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-slate-300"
             >
-              <Link to="/login" className="hover:text-white font-medium transition-colors nav-link-underline">
+              <LoginTriggerButton
+                targetPath="/login"
+                variant="link"
+                className="text-slate-200 hover:text-white font-medium transition-colors nav-link-underline !px-1 !py-0.5"
+              >
                 Sign In to Existing Portal
-              </Link>
+              </LoginTriggerButton>
               <span className="text-indigo-400/50" aria-hidden="true">·</span>
               <Link to="/register-institute" className="text-cyan-300 hover:text-cyan-200 font-medium transition-colors nav-link-underline">
                 Register Coaching Institute
@@ -1037,7 +1049,13 @@ export default function LandingPage() {
             <Link to="/register-institute" className="nav-link-underline text-cyan-300 hover:text-cyan-200 font-medium transition-colors">Register Institute</Link>
             <Link to="/application-status" className="nav-link-underline hover:text-white transition-colors">Track Application</Link>
             <button type="button" onClick={() => scrollToSection('features')} className="nav-link-underline hover:text-white transition-colors cursor-pointer">Features</button>
-            <Link to="/login" className="nav-link-underline hover:text-white transition-colors">Sign In</Link>
+            <LoginTriggerButton
+              targetPath="/login"
+              variant="link"
+              className="nav-link-underline text-slate-300 hover:text-white transition-colors !px-1 !py-0.5"
+            >
+              Sign In
+            </LoginTriggerButton>
             <Link to="/privacy" className="nav-link-underline hover:text-white transition-colors">Privacy Policy</Link>
             <Link to="/terms" className="nav-link-underline hover:text-white transition-colors">Terms of Service</Link>
             <div className="flex items-center gap-2 pl-2 border-l border-indigo-900/80">

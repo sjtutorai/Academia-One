@@ -15,6 +15,7 @@ import {
 import { doc, getDoc, updateDoc, serverTimestamp } from 'firebase/firestore';
 import { db, formatFirestoreDateTime } from '../lib/firebase';
 import { hashVerificationEmail } from '../lib/schoolProvisioning';
+import { LoginTriggerButton } from '../contexts/LoginTransitionContext';
 import { Button, StatusText, useToast } from '../components/ui/Primitives';
 import { BrandLogo } from '../components/ui/BrandLogo';
 import type { ApplicationStatusRecord } from '../types/models';
@@ -124,9 +125,13 @@ export default function ApplicationStatusPage() {
             <Link to="/register-institute" className="text-slate-300 hover:text-cyan-300 font-medium transition-colors">
               Register Institute
             </Link>
-            <Link to="/login" className="text-amber-300 hover:text-amber-200 font-medium transition-colors">
+            <LoginTriggerButton
+              targetPath="/login"
+              variant="link"
+              className="text-amber-300 hover:text-amber-200 font-medium transition-colors !px-1 !py-0.5"
+            >
               Sign In
-            </Link>
+            </LoginTriggerButton>
           </div>
         </div>
       </header>
@@ -283,11 +288,9 @@ export default function ApplicationStatusPage() {
                   </Button>
                 </div>
                 <div className="pt-2 flex flex-wrap gap-2.5">
-                  <Link to="/login">
-                    <Button variant="primary" size="sm">
-                      Sign In as Principal (Email/Password or Google)
-                    </Button>
-                  </Link>
+                  <LoginTriggerButton targetPath="/login" variant="solid" size="sm">
+                    Sign In as Principal (Email/Password or Google)
+                  </LoginTriggerButton>
                   <Link to="/signup">
                     <Button variant="secondary" size="sm">
                       First-Time Email & Password Setup
@@ -306,11 +309,9 @@ export default function ApplicationStatusPage() {
                 <p className="text-xs text-slate-700">
                   Sign in using your registered email (Email & Password or Google) to enter your portal automatically.
                 </p>
-                <Link to="/login">
-                  <Button variant="primary" size="sm">
-                    Sign In to Portal
-                  </Button>
-                </Link>
+                <LoginTriggerButton targetPath="/login" variant="solid" size="sm">
+                  Sign In to Portal
+                </LoginTriggerButton>
               </div>
             )}
 
