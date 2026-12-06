@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { Routes, Route, Navigate, useNavigate } from 'react-router-dom';
+import { motion } from 'motion/react';
 import {
   LayoutDashboard,
   Sparkles,
@@ -39,6 +40,7 @@ import {
   provisionAuthAccountSecondary,
 } from '../../lib/firebase';
 import { getSchoolAccessMode } from '../../lib/permissions';
+import { MOTION_EASE } from '../../lib/motion';
 import { recordAuditLog } from '../../lib/audit';
 import { useAuth } from '../../contexts/AuthContext';
 import { useSchoolData } from '../../hooks/useSchoolData';
@@ -53,6 +55,7 @@ import {
   StatusText,
   useToast,
 } from '../../components/ui/Primitives';
+import { RevealBlock } from '../../components/ui/MotionPrimitives';
 import { NotificationsAndPreferencesView } from '../../components/shared/NotificationsAndPreferencesView';
 import { ProfileSecurityView } from '../../components/shared/ProfileSecurityView';
 import {
@@ -504,13 +507,18 @@ function PrincipalOverview({
     <div className="space-y-6">
       {/* School Code & Post-Approval Setup Strip */}
       {school && (
-        <div className="bg-white border border-slate-200 rounded-xl p-5 flex flex-wrap items-center justify-between gap-4">
+        <motion.div
+          initial={{ opacity: 0, y: 10 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.32, ease: MOTION_EASE.out }}
+          className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 flex flex-wrap items-center justify-between gap-4"
+        >
           <div>
-            <p className="text-xs font-semibold text-teal-700">
+            <p className="text-xs font-semibold text-teal-700 dark:text-cyan-400">
               {needsSetup ? 'Complete Post-Approval Campus Setup' : 'Active Campus School Code'}
             </p>
             <div className="flex flex-wrap items-center gap-2.5 mt-1">
-              <span className="font-mono text-base font-bold text-[#0B1128]">{formatPrincipalCode(school.code)}</span>
+              <span className="font-mono text-base font-bold text-[#0B1128] dark:text-white">{formatPrincipalCode(school.code)}</span>
               <button
                 type="button"
                 onClick={() => {
@@ -518,14 +526,14 @@ function PrincipalOverview({
                   setCopiedCode(true);
                   setTimeout(() => setCopiedCode(false), 1800);
                 }}
-                className="inline-flex items-center gap-1 text-xs font-medium text-teal-700 hover:text-teal-800 cursor-pointer"
+                className="inline-flex items-center gap-1 text-xs font-medium text-teal-700 dark:text-cyan-400 hover:text-teal-800 cursor-pointer"
               >
                 {copiedCode ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
                 {copiedCode ? 'Copied' : 'Copy Principal Code'}
               </button>
-              <span className="text-slate-300">·</span>
-              <span className="text-xs text-slate-500">
-                Prefix <strong className="font-mono text-slate-700">{school.code}</strong> · Role codes for Coordinators, Teachers &amp; Students
+              <span className="text-slate-300 dark:text-slate-600">·</span>
+              <span className="text-xs text-slate-500 dark:text-slate-400">
+                Prefix <strong className="font-mono text-slate-700 dark:text-slate-200">{school.code}</strong> · Role codes for Coordinators, Teachers &amp; Students
               </span>
             </div>
           </div>
@@ -543,24 +551,24 @@ function PrincipalOverview({
               <Sparkles className="w-3.5 h-3.5" /> {needsSetup ? 'Launch Setup Wizard' : 'Campus Setup Wizard'}
             </Button>
           </div>
-        </div>
+        </motion.div>
       )}
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <StatCard label="Total Students" value={data.students.filter((s) => s.status === 'active').length} tone="blue" subtext="Active enrollment" />
-        <StatCard label="Total Teachers" value={data.teachers.filter((t) => t.status === 'active').length} tone="green" subtext="Assigned faculty" />
-        <StatCard label="Coordinators" value={coordinatorsCount} tone="yellow" subtext="Scoped academic leads" />
-        <StatCard label="Classes & Sections" value={data.classes.length} tone="red" subtext={`${data.rooms.length} campus rooms`} />
-        <StatCard label="Attendance Rate" value={`${attendanceSummary.pct}%`} tone="green" subtext={`${data.attendance.length} submitted registers`} />
-        <StatCard label="Upcoming Exams" value={data.examinations.filter((e) => e.status === 'scheduled').length} tone="blue" subtext="Scheduled assessments" />
-        <StatCard label="Active Homework" value={data.homework.filter((h) => h.status === 'published').length} tone="yellow" subtext={`${data.submissions.length} submissions received`} />
-        <StatCard label="Announcements" value={data.announcements.length} tone="red" subtext={`${data.announcements.filter((a) => a.audience === 'principal_flag').length} coordinator flags`} />
+        <StatCard label="Total Students" value={data.students.filter((s) => s.status === 'active').length} tone="blue" subtext="Active enrollment" delayIndex={0} />
+        <StatCard label="Total Teachers" value={data.teachers.filter((t) => t.status === 'active').length} tone="green" subtext="Assigned faculty" delayIndex={1} />
+        <StatCard label="Coordinators" value={coordinatorsCount} tone="yellow" subtext="Scoped academic leads" delayIndex={2} />
+        <StatCard label="Classes & Sections" value={data.classes.length} tone="red" subtext={`${data.rooms.length} campus rooms`} delayIndex={3} />
+        <StatCard label="Attendance Rate" value={`${attendanceSummary.pct}%`} tone="green" progressPct={attendanceSummary.pct} subtext={`${data.attendance.length} submitted registers`} delayIndex={4} />
+        <StatCard label="Upcoming Exams" value={data.examinations.filter((e) => e.status === 'scheduled').length} tone="blue" subtext="Scheduled assessments" delayIndex={5} />
+        <StatCard label="Active Homework" value={data.homework.filter((h) => h.status === 'published').length} tone="yellow" subtext={`${data.submissions.length} submissions received`} delayIndex={6} />
+        <StatCard label="Announcements" value={data.announcements.length} tone="red" subtext={`${data.announcements.filter((a) => a.audience === 'principal_flag').length} coordinator flags`} delayIndex={7} />
       </div>
 
       <div className="grid lg:grid-cols-12 gap-6">
-        <div className="lg:col-span-7 bg-white border border-slate-200 rounded-xl p-6">
-          <h3 className="text-sm font-bold font-display text-slate-900">Class-Wise Attendance & Enrollment</h3>
-          <p className="text-xs text-slate-500 mb-4">Percentage of present/late entries across submitted class registers</p>
+        <RevealBlock direction="up" className="lg:col-span-7 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6">
+          <h3 className="text-sm font-bold font-display text-slate-900 dark:text-white">Class-Wise Attendance & Enrollment</h3>
+          <p className="text-xs text-slate-500 dark:text-slate-400 mb-4">Percentage of present/late entries across submitted class registers</p>
           {attendanceSummary.byClass.length === 0 ? (
             <EmptyState title="No classes configured" description="Create your first class and section to view attendance analytics." />
           ) : (
@@ -576,29 +584,29 @@ function PrincipalOverview({
               </ResponsiveContainer>
             </div>
           )}
-        </div>
+        </RevealBlock>
 
-        <div className="lg:col-span-5 bg-white border border-slate-200 rounded-xl p-6">
-          <h3 className="text-sm font-bold font-display text-slate-900 mb-3">Recent School Notices & Flags</h3>
+        <RevealBlock direction="up" delay={0.08} className="lg:col-span-5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6">
+          <h3 className="text-sm font-bold font-display text-slate-900 dark:text-white mb-3">Recent School Notices & Flags</h3>
           {data.announcements.length === 0 ? (
-            <p className="text-xs text-slate-500">No announcements published yet.</p>
+            <p className="text-xs text-slate-500 dark:text-slate-400">No announcements published yet.</p>
           ) : (
-            <div className="divide-y divide-slate-100">
+            <div className="divide-y divide-slate-100 dark:divide-slate-800">
               {data.announcements.slice(0, 5).map((a) => (
                 <div key={a.id} className="py-3">
                   <div className="flex items-center justify-between gap-2 text-xs">
-                    <span className={`font-semibold ${a.audience === 'principal_flag' ? 'text-amber-700' : 'text-teal-700'}`}>
+                    <span className={`font-semibold ${a.audience === 'principal_flag' ? 'text-amber-700 dark:text-amber-400' : 'text-teal-700 dark:text-cyan-400'}`}>
                       {a.audience.replace(/_/g, ' ')}
                     </span>
                     <span className="text-slate-400">{a.authorName}</span>
                   </div>
-                  <p className="text-sm font-semibold text-slate-900 mt-0.5">{a.title}</p>
-                  <p className="text-xs text-slate-600 line-clamp-2 mt-0.5">{a.body}</p>
+                  <p className="text-sm font-semibold text-slate-900 dark:text-slate-100 mt-0.5">{a.title}</p>
+                  <p className="text-xs text-slate-600 dark:text-slate-300 line-clamp-2 mt-0.5">{a.body}</p>
                 </div>
               ))}
             </div>
           )}
-        </div>
+        </RevealBlock>
       </div>
     </div>
   );

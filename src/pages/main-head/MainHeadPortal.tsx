@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Routes, Route, Navigate, useNavigate } from 'react-router-dom';
+import { motion, useReducedMotion } from 'motion/react';
 import {
   LayoutDashboard,
   Building2,
@@ -49,6 +50,7 @@ import {
   sanitizeSchoolPrefix,
 } from '../../lib/schoolCodes';
 import { ROLE_LABELS } from '../../lib/permissions';
+import { MOTION_EASE, MOTION_SPRING } from '../../lib/motion';
 import { useAuth } from '../../contexts/AuthContext';
 import { DashboardShell, type NavItem } from '../../components/DashboardShell';
 import {
@@ -62,6 +64,7 @@ import {
   StatusText,
   useToast,
 } from '../../components/ui/Primitives';
+import { RevealBlock } from '../../components/ui/MotionPrimitives';
 import { NotificationsAndPreferencesView } from '../../components/shared/NotificationsAndPreferencesView';
 import { ProfileSecurityView } from '../../components/shared/ProfileSecurityView';
 import {
@@ -258,16 +261,23 @@ function MainHeadOverview({
 
   if (loading) return <SkeletonTable rows={6} cols={4} />;
 
+  const activePct = schools.length > 0 ? Math.round((metrics.active / schools.length) * 100) : 0;
+
   return (
     <div className="space-y-6">
       {/* Pending School Applications Alert Strip */}
       {pendingApps.length > 0 && (
-        <div className="bg-teal-50/70 border border-teal-200 rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
+        <motion.div
+          initial={{ opacity: 0, y: 8 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.28, ease: MOTION_EASE.out }}
+          className="bg-teal-50/70 dark:bg-blue-950/30 border border-teal-200 dark:border-blue-800/70 rounded-xl p-4 flex flex-wrap items-center justify-between gap-3"
+        >
           <div>
-            <p className="text-xs font-semibold text-teal-800">
+            <p className="text-xs font-semibold text-teal-800 dark:text-cyan-300">
               {pendingApps.length} School Registration Application{pendingApps.length > 1 ? 's' : ''} Pending Review
             </p>
-            <p className="text-xs text-slate-600 mt-0.5">
+            <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5">
               Review submitted institutions, verify Principal emails, and auto-issue unique School Codes.
             </p>
           </div>
@@ -275,17 +285,22 @@ function MainHeadOverview({
             <ClipboardCheck className="w-4 h-4" />
             Review Applications
           </Button>
-        </div>
+        </motion.div>
       )}
 
       {/* Quick Operations Bar */}
-      <div className="bg-white border border-slate-200 rounded-xl p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+      <motion.div
+        initial={{ opacity: 0, y: 10 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.32, ease: MOTION_EASE.out }}
+        className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4"
+      >
         <div>
-          <p className="text-xs font-semibold text-teal-700">Platform Governance</p>
-          <h2 className="text-sm font-bold text-slate-900 mt-0.5">
+          <p className="text-xs font-semibold text-teal-700 dark:text-cyan-400">Platform Governance</p>
+          <h2 className="text-sm font-bold text-slate-900 dark:text-white mt-0.5">
             Register schools, inspect access codes, and manage active tenants
           </h2>
-          <p className="text-xs text-slate-500 mt-0.5">
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
             {schools.length} registered school{schools.length === 1 ? '' : 's'} · {memberCodes.length} issued member access code{memberCodes.length === 1 ? '' : 's'} across the platform.
           </p>
         </div>
@@ -299,25 +314,25 @@ function MainHeadOverview({
             Register School
           </Button>
         </div>
-      </div>
+      </motion.div>
 
-      {/* 6 Focused Overview Cards */}
+      {/* 6 Focused Overview Cards with Sequential Count-up & Progress */}
       <div className="grid grid-cols-2 lg:grid-cols-3 gap-4">
-        <StatCard label="Total Schools" value={schools.length} tone="blue" subtext="All modules included free" />
-        <StatCard label="Active Campuses" value={metrics.active} tone="green" subtext="Full operational access" />
-        <StatCard label="Pending Applications" value={pendingApps.length} tone="yellow" subtext="Awaiting Main Head review" />
-        <StatCard label="Suspended Schools" value={metrics.suspended} tone="red" subtext="Access paused" />
-        <StatCard label="Total Teachers" value={metrics.teachers} tone="blue" subtext="Across registered campuses" />
-        <StatCard label="Total Students" value={metrics.students} tone="green" subtext={`${enquiries.filter((e) => e.status === 'new').length} new enquiries`} />
+        <StatCard label="Total Schools" value={schools.length} tone="blue" subtext="All modules included free" delayIndex={0} />
+        <StatCard label="Active Campuses" value={metrics.active} tone="green" subtext={`${activePct}% operational`} progressPct={activePct} delayIndex={1} />
+        <StatCard label="Pending Applications" value={pendingApps.length} tone="yellow" subtext="Awaiting Main Head review" delayIndex={2} />
+        <StatCard label="Suspended Schools" value={metrics.suspended} tone="red" subtext="Access paused" delayIndex={3} />
+        <StatCard label="Total Teachers" value={metrics.teachers} tone="blue" subtext="Across registered campuses" delayIndex={4} />
+        <StatCard label="Total Students" value={metrics.students} tone="green" subtext={`${enquiries.filter((e) => e.status === 'new').length} new enquiries`} delayIndex={5} />
       </div>
 
       {/* Chart + School Codes Snapshot */}
       <div className="grid lg:grid-cols-12 gap-6">
-        <div className="lg:col-span-7 bg-white border border-slate-200 rounded-xl p-6">
+        <RevealBlock direction="up" className="lg:col-span-7 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6">
           <div className="flex items-center justify-between mb-4">
             <div>
-              <h3 className="text-sm font-bold font-display text-slate-900">School Enrollment &amp; Staff Overview</h3>
-              <p className="text-xs text-slate-500">Live Firestore counts per registered school</p>
+              <h3 className="text-sm font-bold font-display text-slate-900 dark:text-white">School Enrollment &amp; Staff Overview</h3>
+              <p className="text-xs text-slate-500 dark:text-slate-400">Live Firestore counts per registered school</p>
             </div>
           </div>
           {chartData.length === 0 ? (
@@ -341,29 +356,29 @@ function MainHeadOverview({
               </ResponsiveContainer>
             </div>
           )}
-        </div>
+        </RevealBlock>
 
-        <div className="lg:col-span-5 bg-white border border-slate-200 rounded-xl p-6">
+        <RevealBlock direction="up" delay={0.08} className="lg:col-span-5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6">
           <div className="flex items-center justify-between mb-4">
-            <h3 className="text-sm font-bold font-display text-slate-900">Registered Schools &amp; Codes</h3>
+            <h3 className="text-sm font-bold font-display text-slate-900 dark:text-white">Registered Schools &amp; Codes</h3>
             <button
               type="button"
               onClick={() => navigate('/main-head/access-codes')}
-              className="text-xs font-medium text-teal-700 hover:text-teal-800 cursor-pointer"
+              className="text-xs font-medium text-teal-700 dark:text-cyan-400 hover:text-teal-800 cursor-pointer"
             >
               All Codes →
             </button>
           </div>
           {schools.length === 0 ? (
-            <p className="text-xs text-slate-500">School codes and activation codes will appear here once schools are registered.</p>
+            <p className="text-xs text-slate-500 dark:text-slate-400">School codes and activation codes will appear here once schools are registered.</p>
           ) : (
-            <div className="divide-y divide-slate-100">
+            <div className="divide-y divide-slate-100 dark:divide-slate-800">
               {schools.slice(0, 6).map((s) => (
                 <div key={s.id} className="py-2.5 flex items-center justify-between gap-2 text-xs">
                   <div className="min-w-0">
-                    <p className="font-semibold text-slate-900 truncate">{s.name}</p>
-                    <p className="text-slate-500 font-mono truncate mt-0.5">
-                      Code: <strong className="text-[#0B1128]">{s.code}</strong>
+                    <p className="font-semibold text-slate-900 dark:text-slate-100 truncate">{s.name}</p>
+                    <p className="text-slate-500 dark:text-slate-400 font-mono truncate mt-0.5">
+                      Code: <strong className="text-[#0B1128] dark:text-cyan-300">{s.code}</strong>
                       {s.activationCode ? ` · Act: ${s.activationCode}` : ''}
                     </p>
                   </div>
@@ -372,7 +387,7 @@ function MainHeadOverview({
               ))}
             </div>
           )}
-        </div>
+        </RevealBlock>
       </div>
     </div>
   );
@@ -403,6 +418,7 @@ function MainHeadSchoolsView({
   actor: PlatformUser;
 }) {
   const { pushToast } = useToast();
+  const prefersReducedMotion = useReducedMotion();
   const [subTab, setSubTab] = useState<'schools' | 'enquiries'>('schools');
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [categoryFilter, setCategoryFilter] = useState<'all' | 'school' | 'institute'>('all');
@@ -809,25 +825,33 @@ function MainHeadSchoolsView({
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="inline-flex items-center gap-1 p-1 bg-slate-200/70 rounded-lg">
-          <button
-            type="button"
-            onClick={() => setSubTab('schools')}
-            className={`px-3.5 py-1.5 text-xs font-medium rounded-md cursor-pointer ${
-              subTab === 'schools' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600'
-            }`}
-          >
-            Registered Schools &amp; Institutes ({schools.length})
-          </button>
-          <button
-            type="button"
-            onClick={() => setSubTab('enquiries')}
-            className={`px-3.5 py-1.5 text-xs font-medium rounded-md cursor-pointer ${
-              subTab === 'enquiries' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600'
-            }`}
-          >
-            Public Enquiries ({enquiries.filter((e) => e.status === 'new').length} new)
-          </button>
+        <div className="inline-flex items-center gap-1 p-1 bg-slate-200/70 dark:bg-slate-800 rounded-lg">
+          {([
+            { id: 'schools' as const, label: `Registered Schools & Institutes (${schools.length})` },
+            { id: 'enquiries' as const, label: `Public Enquiries (${enquiries.filter((e) => e.status === 'new').length} new)` },
+          ]).map((tab) => {
+            const active = subTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setSubTab(tab.id)}
+                className={`relative px-3.5 py-1.5 text-xs font-medium rounded-md cursor-pointer transition-colors ${
+                  active ? 'text-slate-900 dark:text-white' : 'text-slate-600 dark:text-slate-400'
+                }`}
+              >
+                {active && (
+                  <motion.span
+                    layoutId="mh-schools-subtab"
+                    transition={prefersReducedMotion ? { duration: 0 } : MOTION_SPRING.snappy}
+                    className="absolute inset-0 bg-white dark:bg-slate-900 rounded-md shadow-xs"
+                    aria-hidden="true"
+                  />
+                )}
+                <span className="relative z-10">{tab.label}</span>
+              </button>
+            );
+          })}
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -905,9 +929,15 @@ function MainHeadSchoolsView({
                     <th className="py-3 px-4 font-semibold text-right">Actions</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {paged.map((s) => (
-                    <tr key={s.id} className="hover:bg-slate-50/70">
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                  {paged.map((s, idx) => (
+                    <motion.tr
+                      key={s.id}
+                      initial={prefersReducedMotion ? false : { opacity: 0, y: 6 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      transition={{ duration: 0.22, delay: Math.min(idx, 8) * 0.025, ease: MOTION_EASE.out }}
+                      className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition-colors"
+                    >
                       <td className="py-3 px-4">
                         <div className="flex items-center gap-2 flex-wrap">
                           <p className="font-semibold text-slate-900">{s.name}</p>
@@ -977,7 +1007,7 @@ function MainHeadSchoolsView({
                           </Button>
                         </div>
                       </td>
-                    </tr>
+                    </motion.tr>
                   ))}
                 </tbody>
               </table>

@@ -22,7 +22,10 @@ import { auth } from '../lib/firebase';
 import { useAuth } from '../contexts/AuthContext';
 import { ThemeToggleButton, useTheme } from '../contexts/ThemeContext';
 import { ROLE_HOME_ROUTES } from '../lib/permissions';
-import { MOTION_EASE } from '../lib/motion';
+import {
+  getErrorShakeVariants,
+  MOTION_EASE,
+} from '../lib/motion';
 import { Button, GoogleLogo, useToast } from '../components/ui/Primitives';
 import { BrandLogo } from '../components/ui/BrandLogo';
 
@@ -134,7 +137,7 @@ export function SignInPage() {
   const busy = submitting || googleSubmitting;
 
   return (
-    <div className="min-h-[100dvh] bg-gradient-to-br from-[#F8FAFC] via-[#EEF2FF] to-[#E6ECFA] dark:from-[#070B18] dark:via-[#0B1128] dark:to-[#070B18] flex flex-col justify-center py-8 sm:py-12 px-4 sm:px-6 safe-top safe-bottom transition-colors duration-200">
+    <div className="min-h-[100dvh] bg-gradient-to-br from-[#F8FAFC] via-[#EEF2FF] to-[#E0F2FE] dark:from-[#070B18] dark:via-[#0F1838] dark:to-[#131032] animate-gradient-slow flex flex-col justify-center py-8 sm:py-12 px-4 sm:px-6 safe-top safe-bottom transition-colors duration-200">
       <div className="max-w-md w-full mx-auto">
         <div className="flex items-center justify-between mb-6">
           <Link
@@ -148,10 +151,10 @@ export function SignInPage() {
         </div>
 
         <motion.div
-          initial={prefersReducedMotion ? false : { opacity: 0, scale: 0.98, y: 8 }}
+          initial={prefersReducedMotion ? false : { opacity: 0, scale: 0.96, y: 10 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
-          transition={{ duration: 0.28, ease: MOTION_EASE.out }}
-          className="bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 rounded-xl overflow-hidden shadow-sm"
+          transition={{ duration: 0.34, ease: MOTION_EASE.out }}
+          className="bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 rounded-xl overflow-hidden shadow-md"
         >
           <div className="h-1 w-full sj-spectrum-bar" />
           <div className="p-6 sm:p-8">
@@ -159,7 +162,7 @@ export function SignInPage() {
             <BrandLogo size="md" tone={isDark ? 'dark' : 'light'} />
             <h1 className="text-xl font-bold font-display text-[#0B1128] dark:text-white mt-4">Sign in to your account</h1>
             <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
-              Enter your credentials. You will be routed automatically to your authorized portal.
+              Enter your credentials — verified accounts automatically open their assigned portal.
             </p>
           </div>
 
@@ -183,8 +186,8 @@ export function SignInPage() {
                 disabled={busy}
                 value={identifier}
                 onChange={(e) => setIdentifier(e.target.value)}
-                placeholder="Enter username or email"
-                className="w-full px-3.5 py-2.5 text-sm bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-lg transition-all duration-150 focus:outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-500/15 disabled:bg-slate-50 dark:disabled:bg-slate-800/60"
+                placeholder="Enter your username or email"
+                className="w-full px-3.5 py-2.5 text-sm bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-lg transition-all duration-200 focus:outline-none focus:border-blue-600 dark:focus:border-cyan-400 focus:ring-2 focus:ring-blue-500/20 disabled:bg-slate-50 dark:disabled:bg-slate-800/60"
               />
             </div>
 
@@ -211,7 +214,7 @@ export function SignInPage() {
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="Enter your password"
-                  className="w-full pl-3.5 pr-10 py-2.5 text-sm bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-lg transition-all duration-150 focus:outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-500/15 disabled:bg-slate-50 dark:disabled:bg-slate-800/60"
+                  className="w-full pl-3.5 pr-10 py-2.5 text-sm bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-lg transition-all duration-200 focus:outline-none focus:border-blue-600 dark:focus:border-cyan-400 focus:ring-2 focus:ring-blue-500/20 disabled:bg-slate-50 dark:disabled:bg-slate-800/60"
                 />
                 <button
                   type="button"
@@ -222,10 +225,10 @@ export function SignInPage() {
                   <AnimatePresence mode="wait" initial={false}>
                     <motion.span
                       key={showPassword ? 'hide' : 'show'}
-                      initial={prefersReducedMotion ? false : { opacity: 0, scale: 0.85 }}
+                      initial={prefersReducedMotion ? false : { opacity: 0, scale: 0.8 }}
                       animate={{ opacity: 1, scale: 1 }}
-                      exit={prefersReducedMotion ? undefined : { opacity: 0, scale: 0.85 }}
-                      transition={{ duration: 0.12 }}
+                      exit={prefersReducedMotion ? undefined : { opacity: 0, scale: 0.8 }}
+                      transition={{ duration: 0.14 }}
                       className="block"
                     >
                       {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
@@ -248,16 +251,17 @@ export function SignInPage() {
             <AnimatePresence>
               {error && (
                 <motion.div
-                  initial={prefersReducedMotion ? false : { opacity: 0, y: -4 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: -4 }}
-                  transition={{ duration: 0.16, ease: MOTION_EASE.out }}
+                  key={error}
+                  variants={getErrorShakeVariants(prefersReducedMotion)}
+                  initial="initial"
+                  animate="animate"
+                  exit="exit"
                   role="alert"
-                  className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-800 leading-relaxed"
+                  className="p-3 rounded-lg bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900/60 text-xs text-red-800 dark:text-red-300 leading-relaxed"
                 >
                   {error}
                   {needsEmailSetup && (
-                    <p className="mt-2 text-slate-700">
+                    <p className="mt-2 text-slate-700 dark:text-slate-300">
                       Firebase Console path:{' '}
                       <span className="font-mono">Authentication → Sign-in method → Email/Password → Enable</span>
                     </p>
@@ -273,10 +277,10 @@ export function SignInPage() {
 
           <div className="relative my-6">
             <div className="absolute inset-0 flex items-center">
-              <div className="w-full border-t border-slate-200" />
+              <div className="w-full border-t border-slate-200 dark:border-slate-800" />
             </div>
             <div className="relative flex justify-center text-xs">
-              <span className="px-2.5 bg-white text-slate-400">or continue with verified SSO</span>
+              <span className="px-2.5 bg-white dark:bg-slate-900 text-slate-400 dark:text-slate-500">or continue with verified SSO</span>
             </div>
           </div>
 
@@ -292,23 +296,23 @@ export function SignInPage() {
             {googleSubmitting ? 'Connecting to Google…' : 'Continue with Google'}
           </Button>
 
-          <p className="mt-6 text-center text-xs text-slate-500">
+          <p className="mt-6 text-center text-xs text-slate-500 dark:text-slate-400">
             New user?{' '}
-            <Link to="/signup" className="font-semibold text-blue-600 hover:text-blue-700 transition-colors">
+            <Link to="/signup" className="font-semibold text-blue-600 dark:text-cyan-400 hover:text-blue-700 dark:hover:text-cyan-300 transition-colors">
               Create an Email & Password account
             </Link>
           </p>
-          <div className="mt-4 pt-4 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
+          <div className="mt-4 pt-4 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
             <div className="flex items-center gap-3">
-              <Link to="/register-school" className="hover:text-green-700 font-medium transition-colors">
+              <Link to="/register-school" className="hover:text-green-700 dark:hover:text-emerald-400 font-medium transition-colors">
                 Register School
               </Link>
-              <span className="text-slate-300">·</span>
-              <Link to="/register-institute" className="hover:text-blue-700 font-medium transition-colors">
+              <span className="text-slate-300 dark:text-slate-700">·</span>
+              <Link to="/register-institute" className="hover:text-blue-700 dark:hover:text-blue-400 font-medium transition-colors">
                 Register Institute
               </Link>
             </div>
-            <Link to="/application-status" className="hover:text-blue-700 font-medium transition-colors">
+            <Link to="/application-status" className="hover:text-blue-700 dark:hover:text-cyan-400 font-medium transition-colors">
               Track Application →
             </Link>
           </div>
@@ -403,7 +407,7 @@ export function SignUpPage() {
   };
 
   return (
-    <div className="min-h-[100dvh] bg-gradient-to-br from-[#F8FAFC] via-[#EEF2FF] to-[#E6ECFA] flex flex-col justify-center py-8 sm:py-12 px-4 sm:px-6 safe-top safe-bottom">
+    <div className="min-h-[100dvh] bg-gradient-to-br from-[#F8FAFC] via-[#EEF2FF] to-[#E0F2FE] dark:from-[#070B18] dark:via-[#0F1838] dark:to-[#131032] animate-gradient-slow flex flex-col justify-center py-8 sm:py-12 px-4 sm:px-6 safe-top safe-bottom">
       <div className="max-w-md w-full mx-auto">
         <Link
           to="/"
@@ -414,10 +418,10 @@ export function SignUpPage() {
         </Link>
 
         <motion.div
-          initial={prefersReducedMotion ? false : { opacity: 0, scale: 0.98, y: 8 }}
+          initial={prefersReducedMotion ? false : { opacity: 0, scale: 0.96, y: 10 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
-          transition={{ duration: 0.28, ease: MOTION_EASE.out }}
-          className="bg-white border border-slate-200/90 rounded-xl overflow-hidden shadow-sm"
+          transition={{ duration: 0.34, ease: MOTION_EASE.out }}
+          className="bg-white border border-slate-200/90 rounded-xl overflow-hidden shadow-md"
         >
           <div className="h-1 w-full sj-spectrum-bar" />
           <div className="p-6 sm:p-8">
@@ -517,10 +521,11 @@ export function SignUpPage() {
             <AnimatePresence>
               {error && (
                 <motion.div
-                  initial={prefersReducedMotion ? false : { opacity: 0, y: -4 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: -4 }}
-                  transition={{ duration: 0.16, ease: MOTION_EASE.out }}
+                  key={error}
+                  variants={getErrorShakeVariants(prefersReducedMotion)}
+                  initial="initial"
+                  animate="animate"
+                  exit="exit"
                   role="alert"
                   className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-800 leading-relaxed"
                 >
@@ -964,12 +969,12 @@ export function ForgotPasswordPage() {
   };
 
   return (
-    <div className="min-h-[100dvh] bg-gradient-to-br from-[#F8FAFC] via-[#EEF2FF] to-[#E6ECFA] dark:from-[#070B18] dark:via-[#0B1128] dark:to-[#070B18] flex flex-col justify-center py-8 sm:py-12 px-4 safe-top safe-bottom">
+    <div className="min-h-[100dvh] bg-gradient-to-br from-[#F8FAFC] via-[#EEF2FF] to-[#E0F2FE] dark:from-[#070B18] dark:via-[#0F1838] dark:to-[#131032] animate-gradient-slow flex flex-col justify-center py-8 sm:py-12 px-4 safe-top safe-bottom">
       <motion.div
-        initial={prefersReducedMotion ? false : { opacity: 0, scale: 0.98, y: 8 }}
+        initial={prefersReducedMotion ? false : { opacity: 0, scale: 0.96, y: 10 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
-        transition={{ duration: 0.26, ease: MOTION_EASE.out }}
-        className="max-w-md w-full mx-auto bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden shadow-sm"
+        transition={{ duration: 0.34, ease: MOTION_EASE.out }}
+        className="max-w-md w-full mx-auto bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden shadow-md"
       >
         <div className="h-1 w-full sj-spectrum-bar" />
         <div className="p-6 sm:p-8">
@@ -1189,12 +1194,12 @@ export function ResetPasswordPage() {
   const isUnauthenticatedWithoutCode = !isEmailResetFlow && !activeUser;
 
   return (
-    <div className="min-h-[100dvh] bg-gradient-to-br from-[#F8FAFC] via-[#EEF2FF] to-[#E6ECFA] dark:from-[#070B18] dark:via-[#0B1128] dark:to-[#070B18] flex items-center justify-center p-4 safe-top safe-bottom">
+    <div className="min-h-[100dvh] bg-gradient-to-br from-[#F8FAFC] via-[#EEF2FF] to-[#E0F2FE] dark:from-[#070B18] dark:via-[#0F1838] dark:to-[#131032] animate-gradient-slow flex items-center justify-center p-4 safe-top safe-bottom">
       <motion.div
-        initial={prefersReducedMotion ? false : { opacity: 0, scale: 0.98, y: 8 }}
+        initial={prefersReducedMotion ? false : { opacity: 0, scale: 0.96, y: 10 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
-        transition={{ duration: 0.26, ease: MOTION_EASE.out }}
-        className="max-w-md w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden shadow-sm"
+        transition={{ duration: 0.34, ease: MOTION_EASE.out }}
+        className="max-w-md w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden shadow-md"
       >
         <div className="h-1 w-full sj-spectrum-bar" />
         <div className="p-6 sm:p-8">

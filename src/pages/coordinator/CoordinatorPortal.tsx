@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Routes, Route, Navigate } from 'react-router-dom';
+import { motion } from 'motion/react';
 import {
   LayoutDashboard,
   BookOpen,
@@ -34,6 +35,7 @@ import {
 import { db, generateId, handleFirestoreError, OperationType, formatFirestoreDate } from '../../lib/firebase';
 import { compareTimetablePeriods } from '../../lib/geoAttendance';
 import { getSchoolAccessMode, detectExamConflicts } from '../../lib/permissions';
+import { MOTION_EASE } from '../../lib/motion';
 import { exportToCsv } from '../../lib/csv';
 import { recordAuditLog } from '../../lib/audit';
 import { useAuth } from '../../contexts/AuthContext';
@@ -48,6 +50,7 @@ import {
   StatusText,
   useToast,
 } from '../../components/ui/Primitives';
+import { RevealBlock } from '../../components/ui/MotionPrimitives';
 import { AnimatedAssignedClassesPanel } from '../../components/shared/GradeClassControls';
 import { NotificationsAndPreferencesView } from '../../components/shared/NotificationsAndPreferencesView';
 import { ProfileSecurityView } from '../../components/shared/ProfileSecurityView';
@@ -272,13 +275,18 @@ function CoordinatorOverview({
 
   return (
     <div className="space-y-6">
-      <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
+      <motion.div
+        initial={{ opacity: 0, y: 10 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.32, ease: MOTION_EASE.out }}
+        className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-4"
+      >
         <div>
-          <p className="text-xs font-medium text-teal-700">Assigned Academic Scope</p>
-          <h2 className="text-lg font-bold font-display text-slate-900 mt-0.5">
+          <p className="text-xs font-medium text-teal-700 dark:text-cyan-400">Assigned Academic Scope</p>
+          <h2 className="text-lg font-bold font-display text-slate-900 dark:text-white mt-0.5">
             Welcome, {user.displayName}
           </h2>
-          <p className="text-xs text-slate-500 mt-1">
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
             Permissions granted by Principal:{' '}
             {[
               perms.canEditAttendance ? 'Edit Attendance' : 'Read-Only Attendance',
@@ -294,7 +302,7 @@ function CoordinatorOverview({
           title="Assigned Classes by Grade"
           emptyLabel="No classes assigned yet"
         />
-      </div>
+      </motion.div>
 
       {data.classes.length === 0 ? (
         <EmptyState
@@ -309,63 +317,68 @@ function CoordinatorOverview({
               value={data.classes.length}
               subtext={`${data.teachers.length} active teachers in scope`}
               tone="teal"
+              delayIndex={0}
             />
             <StatCard
               label="Students in Scope"
               value={data.students.length}
               subtext={`${data.subjects.length} subjects tracked`}
+              delayIndex={1}
             />
             <StatCard
               label="Attendance Alerts"
               value={attendanceAlerts.length}
               subtext="Absent or late markings"
               tone={attendanceAlerts.length > 0 ? 'amber' : 'teal'}
+              delayIndex={2}
             />
             <StatCard
               label="Homework Completion"
               value={`${completionPct}%`}
+              progressPct={completionPct}
               subtext={`${data.submissions.length} submissions · ${upcomingExams.length} upcoming exams`}
+              delayIndex={3}
             />
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             {/* Assigned Classes Summary */}
-            <div className="bg-white border border-slate-200 rounded-xl p-5">
-              <h3 className="text-sm font-bold font-display text-slate-900 mb-4">Assigned Classes & Homeroom</h3>
-              <div className="divide-y divide-slate-100">
+            <RevealBlock direction="up" className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5">
+              <h3 className="text-sm font-bold font-display text-slate-900 dark:text-white mb-4">Assigned Classes & Homeroom</h3>
+              <div className="divide-y divide-slate-100 dark:divide-slate-800">
                 {visibleClasses.map((cls) => {
                   const stCount = data.students.filter((s) => s.classId === cls.id).length;
                   const hwCount = data.homework.filter((h) => h.classId === cls.id).length;
                   return (
                     <div key={cls.id} className="py-3 flex items-center justify-between gap-4">
                       <div>
-                        <p className="text-sm font-semibold text-slate-900">{cls.name}</p>
-                        <p className="text-xs text-slate-500">
+                        <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">{cls.name}</p>
+                        <p className="text-xs text-slate-500 dark:text-slate-400">
                           Code {cls.code} · Teacher: {cls.classTeacherName || 'Unassigned'} · Room {cls.roomName || 'TBD'}
                         </p>
                       </div>
-                      <div className="text-right text-xs text-slate-600 tabular-nums">
-                        <p className="font-semibold text-slate-900">{stCount} / {cls.capacity} students</p>
-                        <p className="text-slate-500">{hwCount} assignments</p>
+                      <div className="text-right text-xs text-slate-600 dark:text-slate-300 tabular-nums">
+                        <p className="font-semibold text-slate-900 dark:text-white">{stCount} / {cls.capacity} students</p>
+                        <p className="text-slate-500 dark:text-slate-400">{hwCount} assignments</p>
                       </div>
                     </div>
                   );
                 })}
               </div>
-            </div>
+            </RevealBlock>
 
             {/* Attendance Alerts */}
-            <div className="bg-white border border-slate-200 rounded-xl p-5">
-              <h3 className="text-sm font-bold font-display text-slate-900 mb-4">Recent Attendance Alerts</h3>
+            <RevealBlock direction="up" delay={0.08} className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5">
+              <h3 className="text-sm font-bold font-display text-slate-900 dark:text-white mb-4">Recent Attendance Alerts</h3>
               {attendanceAlerts.length === 0 ? (
-                <p className="text-sm text-slate-500 py-4">No absences or tardiness recorded in your assigned classes.</p>
+                <p className="text-sm text-slate-500 dark:text-slate-400 py-4">No absences or tardiness recorded in your assigned classes.</p>
               ) : (
-                <div className="divide-y divide-slate-100">
+                <div className="divide-y divide-slate-100 dark:divide-slate-800">
                   {attendanceAlerts.slice(0, 6).map((al, idx) => (
                     <div key={`${al.date}_${al.rollNumber}_${idx}`} className="py-2.5 flex items-center justify-between gap-3">
                       <div>
-                        <p className="text-sm font-medium text-slate-900">{al.studentName}</p>
-                        <p className="text-xs text-slate-500">
+                        <p className="text-sm font-medium text-slate-900 dark:text-slate-100">{al.studentName}</p>
+                        <p className="text-xs text-slate-500 dark:text-slate-400">
                           {al.className} · Roll #{al.rollNumber} · {al.date}
                         </p>
                       </div>
@@ -374,7 +387,7 @@ function CoordinatorOverview({
                   ))}
                 </div>
               )}
-            </div>
+            </RevealBlock>
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">

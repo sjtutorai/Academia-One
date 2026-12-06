@@ -73,6 +73,16 @@ export function DashboardShell({
   const basePortalPath = activeUser ? `/${activeUser.role.replace('_', '-')}` : '/';
   const bottomNavItems = navItems.slice(0, 4);
 
+  const prevUnreadRef = useRef(unreadCount);
+  const [bellRingKey, setBellRingKey] = useState(0);
+
+  useEffect(() => {
+    if (unreadCount > prevUnreadRef.current) {
+      setBellRingKey((k) => k + 1);
+    }
+    prevUnreadRef.current = unreadCount;
+  }, [unreadCount]);
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
@@ -164,7 +174,7 @@ export function DashboardShell({
               to={item.path}
               onClick={() => isMobile && setMobileOpen(false)}
               title={collapsed && !isMobile ? item.label : undefined}
-              className={`relative flex items-center gap-2.5 px-3 py-2 rounded-lg text-[13px] font-medium transition-colors duration-150 ${
+              className={`group relative flex items-center gap-2.5 px-3 py-2 rounded-lg text-[13px] font-medium transition-colors duration-150 ${
                 active
                   ? 'text-white'
                   : 'text-slate-300 hover:bg-indigo-900/50 hover:text-white'
@@ -173,12 +183,12 @@ export function DashboardShell({
               {active && (
                 <motion.span
                   layoutId={isMobile ? 'sidebar-active-mobile' : 'sidebar-active-desktop'}
-                  transition={{ duration: prefersReducedMotion ? 0 : 0.22, ease: MOTION_EASE.out }}
+                  transition={{ duration: prefersReducedMotion ? 0 : 0.24, ease: MOTION_EASE.out }}
                   className="absolute inset-0 rounded-lg bg-gradient-to-r from-blue-600 via-blue-600 to-cyan-500 shadow-sm"
                   aria-hidden="true"
                 />
               )}
-              <Icon className="w-4 h-4 shrink-0 relative z-10" />
+              <Icon className="w-4 h-4 shrink-0 relative z-10 transition-transform duration-150 group-hover:scale-110" />
               {(!collapsed || isMobile) && <span className="truncate relative z-10">{item.label}</span>}
             </Link>
           );
@@ -190,9 +200,9 @@ export function DashboardShell({
         <Link
           to={`${basePortalPath}/profile`}
           onClick={() => isMobile && setMobileOpen(false)}
-          className="flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium text-slate-200 hover:bg-indigo-900/50 hover:text-white transition-colors min-h-[40px]"
+          className="group flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium text-slate-200 hover:bg-indigo-900/50 hover:text-white transition-colors min-h-[40px]"
         >
-          <UserCircle2 className="w-4 h-4 shrink-0 text-cyan-400" />
+          <UserCircle2 className="w-4 h-4 shrink-0 text-cyan-400 transition-transform duration-150 group-hover:scale-110" />
           {(!collapsed || isMobile) && <span className="truncate">{activeUser?.displayName}</span>}
         </Link>
         <button
@@ -201,9 +211,9 @@ export function DashboardShell({
             await logout();
             navigate('/login');
           }}
-          className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium text-slate-300 hover:bg-rose-950/60 hover:text-rose-300 transition-colors cursor-pointer min-h-[40px]"
+          className="group w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium text-slate-300 hover:bg-rose-950/60 hover:text-rose-300 transition-colors cursor-pointer min-h-[40px]"
         >
-          <LogOut className="w-4 h-4 shrink-0" />
+          <LogOut className="w-4 h-4 shrink-0 transition-transform duration-150 group-hover:scale-110" />
           {(!collapsed || isMobile) && <span>Sign Out</span>}
         </button>
       </div>
@@ -214,14 +224,17 @@ export function DashboardShell({
 
   return (
     <div className="min-h-[100dvh] bg-[#F8FAFC] dark:bg-[#070B18] text-slate-900 dark:text-slate-100 flex transition-colors duration-200">
-      {/* Desktop Sidebar */}
-      <aside
+      {/* Desktop Sidebar (Slides in smoothly on portal entry, remains stable across sub-routes) */}
+      <motion.aside
+        initial={prefersReducedMotion ? false : { x: -18, opacity: 0 }}
+        animate={{ x: 0, opacity: 1 }}
+        transition={{ duration: 0.3, ease: MOTION_EASE.out }}
         className={`hidden lg:block shrink-0 transition-[width] duration-200 ease-out ${
           collapsed ? 'w-[72px]' : 'w-64'
         }`}
       >
         <div className="sticky top-0 h-[100dvh]">{renderSidebarNav(false)}</div>
-      </aside>
+      </motion.aside>
 
       {/* Mobile Animated Drawer */}
       <AnimatePresence>
@@ -232,7 +245,7 @@ export function DashboardShell({
               initial="initial"
               animate="animate"
               exit="exit"
-              className="fixed inset-0 bg-slate-950/50 backdrop-blur-[1px]"
+              className="fixed inset-0 bg-slate-950/50 backdrop-blur-xs"
               onClick={() => setMobileOpen(false)}
             />
             <motion.div
@@ -280,8 +293,13 @@ export function DashboardShell({
           </div>
         )}
 
-        {/* Top Navigation Bar */}
-        <header className="sticky top-0 z-30 bg-white/95 dark:bg-slate-900/95 backdrop-blur-sm border-b border-slate-200 dark:border-slate-800 safe-top safe-x">
+        {/* Top Navigation Bar (Smooth Fade Downward) */}
+        <motion.header
+          initial={prefersReducedMotion ? false : { opacity: 0, y: -6 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.28, ease: MOTION_EASE.out }}
+          className="sticky top-0 z-30 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-b border-slate-200 dark:border-slate-800 safe-top safe-x"
+        >
           <div className="h-14 sm:h-16 px-3 sm:px-6 flex items-center justify-between gap-2 sm:gap-4">
             <div className="flex items-center gap-2 sm:gap-3 min-w-0">
               <button
@@ -334,15 +352,26 @@ export function DashboardShell({
                 className="relative min-w-[40px] min-h-[40px] flex items-center justify-center rounded-lg text-slate-600 dark:text-slate-300 hover:bg-blue-50 dark:hover:bg-slate-800 hover:text-blue-700 dark:hover:text-blue-300 transition-colors"
                 aria-label="Notifications"
               >
-                <Bell className="w-5 h-5" />
+                <motion.span
+                  key={bellRingKey}
+                  animate={
+                    !prefersReducedMotion && bellRingKey > 0
+                      ? { rotate: [0, -14, 14, -10, 10, 0] }
+                      : undefined
+                  }
+                  transition={{ duration: 0.45, ease: 'easeInOut' }}
+                  className="inline-flex"
+                >
+                  <Bell className="w-5 h-5" />
+                </motion.span>
                 <AnimatePresence>
                   {unreadCount > 0 && (
                     <motion.span
                       key={unreadCount}
-                      initial={prefersReducedMotion ? false : { scale: 0.75, opacity: 0 }}
+                      initial={prefersReducedMotion ? false : { scale: 0.7, opacity: 0 }}
                       animate={{ scale: 1, opacity: 1 }}
-                      exit={{ scale: 0.75, opacity: 0 }}
-                      transition={{ duration: 0.16, ease: MOTION_EASE.out }}
+                      exit={{ scale: 0.7, opacity: 0 }}
+                      transition={{ duration: 0.18, ease: MOTION_EASE.out }}
                       className="absolute top-1 right-1 min-w-[17px] h-[17px] px-1 rounded-full bg-red-600 text-white text-[10px] font-bold flex items-center justify-center tabular-nums"
                     >
                       {unreadCount > 9 ? '9+' : unreadCount}
@@ -451,7 +480,7 @@ export function DashboardShell({
               </div>
             </div>
           )}
-        </header>
+        </motion.header>
 
         {/* Smooth Page Content Viewport (Persistent Sidebar & Topbar Stable) */}
         <main className="flex-1 p-3.5 sm:p-6 lg:p-8 pb-24 lg:pb-8 max-w-[1600px] w-full mx-auto safe-x">

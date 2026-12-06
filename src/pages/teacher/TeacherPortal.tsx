@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Routes, Route, Navigate } from 'react-router-dom';
+import { motion, useReducedMotion } from 'motion/react';
 import {
   LayoutDashboard,
   CalendarDays,
@@ -50,6 +51,13 @@ import {
 } from 'firebase/firestore';
 import { db, generateId, handleFirestoreError, OperationType, formatFirestoreDate } from '../../lib/firebase';
 import { getSchoolAccessMode, computeLetterGrade } from '../../lib/permissions';
+import {
+  getStaggerContainerVariants,
+  getStaggerItemVariants,
+  MOTION_EASE,
+  MOTION_SPRING,
+  VIEWPORT_ONCE,
+} from '../../lib/motion';
 import { recordAuditLog } from '../../lib/audit';
 import { exportToCsv } from '../../lib/csv';
 import {
@@ -78,6 +86,7 @@ import {
   StatusText,
   useToast,
 } from '../../components/ui/Primitives';
+import { AnimatedProgressBar, RevealBlock } from '../../components/ui/MotionPrimitives';
 import {
   calculateDistanceMeters,
   captureVideoFrameToDataUrl,
@@ -335,21 +344,29 @@ function TeacherOverview({
   const todayDate = new Date().toISOString().slice(0, 10);
   const markedTodayCount = data.attendance.filter((a) => a.date === todayDate && a.status === 'submitted').length;
 
+  const attendanceProgress =
+    data.classes.length > 0 ? Math.round((markedTodayCount / data.classes.length) * 100) : 0;
+
   return (
     <div className="space-y-6">
-      <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
+      <motion.div
+        initial={{ opacity: 0, y: 10 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.32, ease: MOTION_EASE.out }}
+        className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-4"
+      >
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
-            <p className="text-xs font-medium text-teal-700">{today} Teaching Summary</p>
-            <h2 className="text-lg font-bold font-display text-slate-900 mt-0.5">Welcome, {user.displayName}</h2>
-            <p className="text-xs text-slate-500 mt-1">
+            <p className="text-xs font-medium text-teal-700 dark:text-cyan-400">{today} Teaching Summary</p>
+            <h2 className="text-lg font-bold font-display text-slate-900 dark:text-white mt-0.5">Welcome, {user.displayName}</h2>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
               {data.classes.length} assigned section{data.classes.length === 1 ? '' : 's'} · {data.subjects.length} subjects · {data.students.length} students
             </p>
           </div>
           {todayPeriods[0] && (
-            <div className="bg-slate-50 border border-slate-200 rounded-lg px-4 py-2.5 text-xs">
-              <p className="text-slate-500">Next Scheduled Period ({today})</p>
-              <p className="font-semibold text-slate-900 mt-0.5">
+            <div className="bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-lg px-4 py-2.5 text-xs">
+              <p className="text-slate-500 dark:text-slate-400">Next Scheduled Period ({today})</p>
+              <p className="font-semibold text-slate-900 dark:text-white mt-0.5">
                 {todayPeriods[0].subjectName} · {todayPeriods[0].className} ({todayPeriods[0].startTime}–{todayPeriods[0].endTime})
               </p>
             </div>
@@ -361,7 +378,7 @@ function TeacherOverview({
           title="Assigned Teaching Classes by Grade"
           emptyLabel="No classes assigned to your profile yet"
         />
-      </div>
+      </motion.div>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <StatCard
@@ -369,61 +386,66 @@ function TeacherOverview({
           value={todayPeriods.length}
           subtext={todayPeriods.length > 0 ? `${todayPeriods[0].roomName || 'Assigned Room'}` : 'No periods today'}
           tone="teal"
+          delayIndex={0}
         />
         <StatCard
           label="Pending Homework Reviews"
           value={pendingReviews.length}
           subtext={`${data.homework.length} active assignments`}
           tone={pendingReviews.length > 0 ? 'amber' : 'default'}
+          delayIndex={1}
         />
         <StatCard
           label="Today's Attendance"
           value={`${markedTodayCount} / ${data.classes.length}`}
+          progressPct={attendanceProgress}
           subtext="Classes submitted today"
+          delayIndex={2}
         />
         <StatCard
           label="Upcoming Exams"
           value={upcomingExams.length}
           subtext={`${data.materials.length} learning resources shared`}
+          delayIndex={3}
         />
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <div className="bg-white border border-slate-200 rounded-xl p-5">
-          <h3 className="text-sm font-bold font-display text-slate-900 mb-4">Today's Teaching Schedule ({today})</h3>
+        <RevealBlock direction="up" className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5">
+          <h3 className="text-sm font-bold font-display text-slate-900 dark:text-white mb-4">Today's Teaching Schedule ({today})</h3>
           {todayPeriods.length === 0 ? (
-            <p className="text-sm text-slate-500 py-4">No classes scheduled on {today}.</p>
+            <p className="text-sm text-slate-500 dark:text-slate-400 py-4">No classes scheduled on {today}.</p>
           ) : (
-            <div className="divide-y divide-slate-100">
+            <div className="divide-y divide-slate-100 dark:divide-slate-800">
               {todayPeriods.map((p) => (
                 <div key={p.id} className="py-3 flex items-center justify-between gap-4">
                   <div>
-                    <p className="text-sm font-semibold text-slate-900">
+                    <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">
                       Period {p.periodNumber} · {p.subjectName}
                     </p>
-                    <p className="text-xs text-slate-500">
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
                       {p.className || p.classId} · {p.roomName || 'Room TBD'}
                     </p>
                   </div>
-                  <span className="text-xs font-mono text-slate-600 tabular-nums">
+                  <span className="text-xs font-mono text-slate-600 dark:text-slate-400 tabular-nums">
                     {p.startTime}–{p.endTime}
                   </span>
                 </div>
               ))}
             </div>
           )}
-        </div>
+        </RevealBlock>
 
-        <div className="bg-white border border-slate-200 rounded-xl p-5">
-          <h3 className="text-sm font-bold font-display text-slate-900 mb-4">School & Class Announcements</h3>
+        <RevealBlock direction="up" delay={0.08} className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5">
+          <h3 className="text-sm font-bold font-display text-slate-900 dark:text-white mb-4">School & Class Announcements</h3>
           {data.announcements.length === 0 ? (
-            <p className="text-sm text-slate-500 py-4">No announcements posted.</p>
+            <p className="text-sm text-slate-500 dark:text-slate-400 py-4">No announcements posted.</p>
           ) : (
-            <div className="divide-y divide-slate-100">
+            <div className="divide-y divide-slate-100 dark:divide-slate-800">
               {data.announcements.slice(0, 5).map((an) => (
                 <div key={an.id} className="py-2.5">
-                  <p className="text-sm font-semibold text-slate-900">{an.title}</p>
-                  <p className="text-xs text-slate-600 mt-0.5 line-clamp-2">{an.body}</p>
+                  <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">{an.title}</p>
+                  <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5 line-clamp-2">{an.body}</p>
                   <p className="text-[11px] text-slate-400 mt-1">
                     {an.authorName} · {formatFirestoreDate(an.createdAt)}
                   </p>
@@ -431,7 +453,7 @@ function TeacherOverview({
               ))}
             </div>
           )}
-        </div>
+        </RevealBlock>
       </div>
     </div>
   );
@@ -441,48 +463,58 @@ function TeacherOverview({
 // 2. Personal Teaching Timetable
 // ============================================================================
 function TeacherTimetableView({ data }: { data: SchoolDataBundle }) {
+  const prefersReducedMotion = useReducedMotion();
   return (
     <div className="space-y-5">
       <div>
-        <h2 className="text-base font-bold font-display text-slate-900">My Weekly Teaching Timetable</h2>
-        <p className="text-xs text-slate-500">Published periods assigned to you across your classes.</p>
+        <h2 className="text-base font-bold font-display text-slate-900 dark:text-white">My Weekly Teaching Timetable</h2>
+        <p className="text-xs text-slate-500 dark:text-slate-400">Published periods assigned to you across your classes.</p>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+      <motion.div
+        variants={getStaggerContainerVariants(prefersReducedMotion, 0.06)}
+        initial="hidden"
+        animate="visible"
+        className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4"
+      >
         {DAYS.slice(0, 5).map((day) => {
           const periods = data.timetable
             .filter((p) => p.dayOfWeek === day && !p.isBreak)
             .sort((a, b) => a.periodNumber - b.periodNumber);
           return (
-            <div key={day} className="bg-white border border-slate-200 rounded-xl p-4">
-              <h3 className="text-xs font-bold text-slate-900 uppercase tracking-wider pb-2.5 border-b border-slate-100">
+            <motion.div
+              key={day}
+              variants={getStaggerItemVariants(prefersReducedMotion, 12)}
+              className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 transition-all duration-200 hover:-translate-y-0.5 hover:shadow-sm"
+            >
+              <h3 className="text-xs font-bold text-slate-900 dark:text-white uppercase tracking-wider pb-2.5 border-b border-slate-100 dark:border-slate-800">
                 {day}
               </h3>
               {periods.length === 0 ? (
                 <p className="text-xs text-slate-400 py-4">No periods assigned</p>
               ) : (
-                <div className="divide-y divide-slate-100 mt-1">
+                <div className="divide-y divide-slate-100 dark:divide-slate-800 mt-1">
                   {periods.map((p) => (
                     <div key={p.id} className="py-2.5 flex items-start justify-between gap-2">
                       <div>
-                        <p className="text-xs font-semibold text-slate-900">
+                        <p className="text-xs font-semibold text-slate-900 dark:text-slate-100">
                           P{p.periodNumber} · {p.subjectName}
                         </p>
-                        <p className="text-[11px] text-slate-500">
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400">
                           {p.className || p.classId} · {p.roomName || 'Room TBD'}
                         </p>
                       </div>
-                      <span className="text-[11px] font-mono text-slate-500 tabular-nums shrink-0">
+                      <span className="text-[11px] font-mono text-slate-500 dark:text-slate-400 tabular-nums shrink-0">
                         {p.startTime}–{p.endTime}
                       </span>
                     </div>
                   ))}
                 </div>
               )}
-            </div>
+            </motion.div>
           );
         })}
-      </div>
+      </motion.div>
     </div>
   );
 }
@@ -591,20 +623,33 @@ function TeacherClassesView({
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap gap-2">
-        {sortedClasses.map((cls) => (
-          <button
-            key={cls.id}
-            type="button"
-            onClick={() => setSelectedClassId(cls.id)}
-            className={`px-3.5 py-2 rounded-lg text-xs font-semibold border cursor-pointer transition-colors ${
-              activeClassId === cls.id
-                ? 'bg-[#0B1528] text-white border-[#0B1528]'
-                : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
-            }`}
-          >
-            {cls.name} ({cls.code})
-          </button>
-        ))}
+        {sortedClasses.map((cls) => {
+          const active = activeClassId === cls.id;
+          return (
+            <button
+              key={cls.id}
+              type="button"
+              onClick={() => setSelectedClassId(cls.id)}
+              className={`relative px-3.5 py-2 rounded-lg text-xs font-semibold border cursor-pointer transition-colors ${
+                active
+                  ? 'text-white border-[#0B1528]'
+                  : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800'
+              }`}
+            >
+              {active && (
+                <motion.span
+                  layoutId="teacher-class-tab"
+                  transition={MOTION_SPRING.snappy}
+                  className="absolute inset-0 bg-[#0B1528] dark:bg-blue-600 rounded-[7px]"
+                  aria-hidden="true"
+                />
+              )}
+              <span className="relative z-10">
+                {cls.name} ({cls.code})
+              </span>
+            </button>
+          );
+        })}
       </div>
 
       {/* Assigned Faculty Card: Class Teacher + Subject Teachers */}
@@ -1805,11 +1850,21 @@ function TeacherHomeworkView({
         />
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {visibleHw.map((hw) => {
+          {visibleHw.map((hw, idx) => {
             const subs = data.submissions.filter((s) => s.homeworkId === hw.id);
             const reviewedCount = subs.filter((s) => s.reviewStatus === 'reviewed' || s.reviewStatus === 'completed').length;
+            const classStudentCount = data.students.filter((s) => s.classId === hw.classId && s.status === 'active').length;
+            const submissionPct =
+              classStudentCount > 0 ? Math.min(100, Math.round((subs.length / classStudentCount) * 100)) : subs.length > 0 ? 100 : 0;
             return (
-              <div key={hw.id} className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 flex flex-col justify-between gap-4">
+              <motion.div
+                key={hw.id}
+                initial={{ opacity: 0, y: 12 }}
+                whileInView={{ opacity: 1, y: 0 }}
+                viewport={VIEWPORT_ONCE}
+                transition={{ duration: 0.3, delay: Math.min(idx, 6) * 0.05, ease: MOTION_EASE.out }}
+                className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 flex flex-col justify-between gap-4 transition-shadow duration-200 hover:shadow-md"
+              >
                 <div className="space-y-3">
                   <div className="flex items-start justify-between gap-3">
                     <div>
@@ -1848,6 +1903,21 @@ function TeacherHomeworkView({
                       </div>
                     </button>
                   )}
+
+                  {/* Animated Submission Progress Bar */}
+                  <div className="pt-1 space-y-1">
+                    <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
+                      <span>Class Submission Progress</span>
+                      <span className="font-mono tabular-nums font-semibold text-slate-700 dark:text-slate-200">
+                        {subs.length}{classStudentCount > 0 ? ` / ${classStudentCount}` : ''} ({submissionPct}%)
+                      </span>
+                    </div>
+                    <AnimatedProgressBar
+                      percent={submissionPct}
+                      barClassName="bg-gradient-to-r from-cyan-500 to-blue-600"
+                      heightClassName="h-1.5"
+                    />
+                  </div>
                 </div>
                 <div className="flex items-center justify-between pt-3 border-t border-slate-100 dark:border-slate-800 text-xs">
                   <span className="text-slate-500 dark:text-slate-400 tabular-nums">
@@ -1870,7 +1940,7 @@ function TeacherHomeworkView({
                     </Button>
                   </div>
                 </div>
-              </div>
+              </motion.div>
             );
           })}
         </div>

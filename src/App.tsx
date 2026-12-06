@@ -5,12 +5,15 @@
 
 import React from 'react';
 import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
+import { MotionConfig, motion, useReducedMotion } from 'motion/react';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { ToastProvider } from './components/ui/Primitives';
+import { SJBrandPreloader } from './components/ui/SJBrandPreloader';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { NotificationProvider } from './contexts/NotificationContext';
 import { ThemeProvider } from './contexts/ThemeContext';
 import { getSchoolAccessMode, ROLE_LABELS } from './lib/permissions';
+import { getPageEntranceVariants } from './lib/motion';
 import LandingPage from './pages/LandingPage';
 import SchoolRegistrationPage from './pages/SchoolRegistrationPage';
 import ApplicationStatusPage from './pages/ApplicationStatusPage';
@@ -113,6 +116,102 @@ function AccessDeniedRoute() {
   return <AccessDeniedPage reason={state?.reason} />;
 }
 
+function AppRoutes() {
+  const location = useLocation();
+  const prefersReducedMotion = useReducedMotion();
+  const pageVariants = getPageEntranceVariants(prefersReducedMotion);
+
+  // Keep portal root transitions key-scoped by top-level portal segment so DashboardShell sidebar remains stable across internal portal navigation
+  const routeTopSegment = location.pathname.split('/')[1] || 'home';
+  const isPortal = ['main-head', 'principal', 'coordinator', 'teacher', 'student'].includes(routeTopSegment);
+  const transitionKey = isPortal ? `portal-${routeTopSegment}` : location.pathname;
+
+  return (
+    <motion.div
+      key={transitionKey}
+      variants={pageVariants}
+      initial={isPortal ? false : 'initial'}
+      animate="animate"
+    >
+      <Routes location={location}>
+        {/* Public Website, School & Institute Registration & Application Status Routes */}
+        <Route path="/" element={<LandingPage />} />
+        <Route path="/register-school" element={<SchoolRegistrationPage defaultCategory="school" />} />
+        <Route path="/register-institute" element={<SchoolRegistrationPage defaultCategory="institute" />} />
+        <Route path="/application-status" element={<ApplicationStatusPage />} />
+        <Route path="/join-school" element={<JoinSchoolRouteGuard />} />
+        <Route path="/privacy" element={<PrivacyPolicyPage />} />
+        <Route path="/terms" element={<TermsOfServicePage />} />
+
+        {/* Unified Authentication Routes */}
+        <Route path="/login" element={<SignInPage />} />
+        <Route path="/sign-in" element={<SignInPage />} />
+        <Route path="/signup" element={<SignUpPage />} />
+        <Route path="/verify-email" element={<EmailVerificationPage />} />
+        <Route path="/auth/action" element={<FirebaseAuthActionPage />} />
+        <Route path="/__/auth/action" element={<FirebaseAuthActionPage />} />
+        <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+        <Route path="/reset-password" element={<ResetPasswordPage />} />
+        <Route path="/access-denied" element={<AccessDeniedRoute />} />
+
+        {/* 5 Clean Separate Role-Protected Portals (/role/dashboard, /role/...) */}
+        <Route
+          path="/main-head/*"
+          element={
+            <ProtectedRoleRoute requiredRole="main_head">
+              <MainHeadVerificationGate>
+                <MainHeadPortal />
+              </MainHeadVerificationGate>
+            </ProtectedRoleRoute>
+          }
+        />
+        <Route
+          path="/principal/*"
+          element={
+            <ProtectedRoleRoute requiredRole="principal">
+              <PrincipalPortal />
+            </ProtectedRoleRoute>
+          }
+        />
+        <Route
+          path="/coordinator/*"
+          element={
+            <ProtectedRoleRoute requiredRole="coordinator">
+              <CoordinatorPortal />
+            </ProtectedRoleRoute>
+          }
+        />
+        <Route
+          path="/teacher/*"
+          element={
+            <ProtectedRoleRoute requiredRole="teacher">
+              <TeacherPortal />
+            </ProtectedRoleRoute>
+          }
+        />
+        <Route
+          path="/student/*"
+          element={
+            <ProtectedRoleRoute requiredRole="student">
+              <StudentPortal />
+            </ProtectedRoleRoute>
+          }
+        />
+
+        {/* Backward-Compatible Legacy /portal/* Redirects */}
+        <Route path="/portal/main-head/*" element={<Navigate to="/main-head/dashboard" replace />} />
+        <Route path="/portal/principal/*" element={<Navigate to="/principal/dashboard" replace />} />
+        <Route path="/portal/coordinator/*" element={<Navigate to="/coordinator/dashboard" replace />} />
+        <Route path="/portal/teacher/*" element={<Navigate to="/teacher/dashboard" replace />} />
+        <Route path="/portal/student/*" element={<Navigate to="/student/dashboard" replace />} />
+
+        {/* Fallback */}
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+    </motion.div>
+  );
+}
+
 export default function App() {
   const [mapsQuotaExceeded, setMapsQuotaExceeded] = React.useState(false);
 
@@ -124,108 +223,37 @@ export default function App() {
 
   return (
     <ErrorBoundary>
-      <ThemeProvider>
-        {mapsQuotaExceeded && (
-          <div className="bg-amber-50 dark:bg-amber-950/60 border-b border-amber-200 dark:border-amber-800 text-amber-900 dark:text-amber-200 px-4 py-2.5 text-xs md:text-sm text-center sticky top-0 z-50 shadow-sm">
-            <span>
-              Google Maps Platform quota reached. If you are the app owner, visit{' '}
-              <a
-                href="https://developers.google.com/maps/ai/ai-studio?utm_campaign=gmp_mcp_codeassist_v1_aistudio#quota_exceeded_errors"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="underline font-semibold text-amber-950 dark:text-amber-100 hover:text-amber-800"
-              >
-                maps developer site
-              </a>{' '}
-              for instructions to update your account.
-            </span>
-          </div>
-        )}
-        <BrowserRouter>
-          <ToastProvider>
-            <AuthProvider>
-              <NotificationProvider>
-              <Routes>
-                {/* Public Website, School & Institute Registration & Application Status Routes */}
-                <Route path="/" element={<LandingPage />} />
-                <Route path="/register-school" element={<SchoolRegistrationPage defaultCategory="school" />} />
-                <Route path="/register-institute" element={<SchoolRegistrationPage defaultCategory="institute" />} />
-                <Route path="/application-status" element={<ApplicationStatusPage />} />
-                <Route path="/join-school" element={<JoinSchoolRouteGuard />} />
-                <Route path="/privacy" element={<PrivacyPolicyPage />} />
-                <Route path="/terms" element={<TermsOfServicePage />} />
-
-                {/* Unified Authentication Routes */}
-                <Route path="/login" element={<SignInPage />} />
-                <Route path="/sign-in" element={<SignInPage />} />
-                <Route path="/signup" element={<SignUpPage />} />
-                <Route path="/verify-email" element={<EmailVerificationPage />} />
-                <Route path="/auth/action" element={<FirebaseAuthActionPage />} />
-                <Route path="/__/auth/action" element={<FirebaseAuthActionPage />} />
-                <Route path="/forgot-password" element={<ForgotPasswordPage />} />
-                <Route path="/reset-password" element={<ResetPasswordPage />} />
-                <Route path="/access-denied" element={<AccessDeniedRoute />} />
-
-                {/* 5 Clean Separate Role-Protected Portals (/role/dashboard, /role/...) */}
-                <Route
-                  path="/main-head/*"
-                  element={
-                    <ProtectedRoleRoute requiredRole="main_head">
-                      <MainHeadVerificationGate>
-                        <MainHeadPortal />
-                      </MainHeadVerificationGate>
-                    </ProtectedRoleRoute>
-                  }
-                />
-                <Route
-                  path="/principal/*"
-                  element={
-                    <ProtectedRoleRoute requiredRole="principal">
-                      <PrincipalPortal />
-                    </ProtectedRoleRoute>
-                  }
-                />
-                <Route
-                  path="/coordinator/*"
-                  element={
-                    <ProtectedRoleRoute requiredRole="coordinator">
-                      <CoordinatorPortal />
-                    </ProtectedRoleRoute>
-                  }
-                />
-                <Route
-                  path="/teacher/*"
-                  element={
-                    <ProtectedRoleRoute requiredRole="teacher">
-                      <TeacherPortal />
-                    </ProtectedRoleRoute>
-                  }
-                />
-                <Route
-                  path="/student/*"
-                  element={
-                    <ProtectedRoleRoute requiredRole="student">
-                      <StudentPortal />
-                    </ProtectedRoleRoute>
-                  }
-                />
-
-                {/* Backward-Compatible Legacy /portal/* Redirects */}
-                <Route path="/portal/main-head/*" element={<Navigate to="/main-head/dashboard" replace />} />
-                <Route path="/portal/principal/*" element={<Navigate to="/principal/dashboard" replace />} />
-                <Route path="/portal/coordinator/*" element={<Navigate to="/coordinator/dashboard" replace />} />
-                <Route path="/portal/teacher/*" element={<Navigate to="/teacher/dashboard" replace />} />
-                <Route path="/portal/student/*" element={<Navigate to="/student/dashboard" replace />} />
-
-                {/* Fallback */}
-                <Route path="*" element={<Navigate to="/" replace />} />
-              </Routes>
-              <OfflineIndicator />
-              </NotificationProvider>
-            </AuthProvider>
-          </ToastProvider>
-        </BrowserRouter>
-      </ThemeProvider>
+      <MotionConfig reducedMotion="user">
+        <ThemeProvider>
+          <SJBrandPreloader />
+          {mapsQuotaExceeded && (
+            <div className="bg-amber-50 dark:bg-amber-950/60 border-b border-amber-200 dark:border-amber-800 text-amber-900 dark:text-amber-200 px-4 py-2.5 text-xs md:text-sm text-center sticky top-0 z-50 shadow-sm">
+              <span>
+                Google Maps Platform quota reached. If you are the app owner, visit{' '}
+                <a
+                  href="https://developers.google.com/maps/ai/ai-studio?utm_campaign=gmp_mcp_codeassist_v1_aistudio#quota_exceeded_errors"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="underline font-semibold text-amber-950 dark:text-amber-100 hover:text-amber-800"
+                >
+                  maps developer site
+                </a>{' '}
+                for instructions to update your account.
+              </span>
+            </div>
+          )}
+          <BrowserRouter>
+            <ToastProvider>
+              <AuthProvider>
+                <NotificationProvider>
+                  <AppRoutes />
+                  <OfflineIndicator />
+                </NotificationProvider>
+              </AuthProvider>
+            </ToastProvider>
+          </BrowserRouter>
+        </ThemeProvider>
+      </MotionConfig>
     </ErrorBoundary>
   );
 }

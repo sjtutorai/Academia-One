@@ -2,12 +2,14 @@ import React, { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence, useReducedMotion } from 'motion/react';
 import {
-  Building2,
-  ShieldCheck,
+  Users,
+  GraduationCap,
   CalendarClock,
   ClipboardCheck,
   BookOpenCheck,
-  BellRing,
+  Layers,
+  Award,
+  BarChart3,
   Menu,
   X,
   ArrowRight,
@@ -17,6 +19,8 @@ import {
   Phone,
   MapPin,
   Sparkles,
+  Globe,
+  ShieldCheck,
 } from 'lucide-react';
 import { doc, getDoc, setDoc, serverTimestamp } from 'firebase/firestore';
 import { db, generateId } from '../lib/firebase';
@@ -25,6 +29,7 @@ import {
   getStaggerContainerVariants,
   getStaggerItemVariants,
   MOTION_EASE,
+  VIEWPORT_ONCE,
 } from '../lib/motion';
 import { useAuth } from '../contexts/AuthContext';
 import { ThemeToggleButton, useTheme } from '../contexts/ThemeContext';
@@ -32,6 +37,12 @@ import { Button, useToast } from '../components/ui/Primitives';
 import { BrandLogo, SJ_LOGO_URL } from '../components/ui/BrandLogo';
 import { PWAInstallButton } from '../components/shared/PWAControls';
 import { isValidPhoneDigits, sanitizePhoneDigits } from '../lib/schoolCodes';
+import { WordRevealHeading, RevealBlock } from '../components/ui/MotionPrimitives';
+import {
+  AnimatedDashboardPreview,
+  PlatformStatsBand,
+  TestimonialsCarousel,
+} from '../components/landing/LandingShowcaseSections';
 import type { PlatformSettings } from '../types/models';
 
 const FAQS = [
@@ -50,6 +61,108 @@ const FAQS = [
   {
     q: 'How do notifications and user preferences work?',
     a: 'Users receive real-time in-app alerts and optional Browser Push notifications for announcements, homework reminders, and published exams, with per-category controls in Notification Preferences.',
+  },
+];
+
+const FEATURE_CARDS = [
+  {
+    num: '01',
+    icon: GraduationCap,
+    bar: 'bg-gradient-to-r from-cyan-400 to-blue-600',
+    iconColor: 'text-sky-600 dark:text-cyan-400',
+    title: 'Student Management',
+    body: 'Centralized student profiles, CSV bulk onboarding, guardian contacts, roll numbers, and strict school-scoped access.',
+  },
+  {
+    num: '02',
+    icon: Users,
+    bar: 'bg-gradient-to-r from-blue-600 to-indigo-600',
+    iconColor: 'text-blue-600 dark:text-blue-400',
+    title: 'Teacher Management',
+    body: 'Assign subjects, section ownership, and role access codes so faculty step straight into their assigned classes.',
+  },
+  {
+    num: '03',
+    icon: ClipboardCheck,
+    bar: 'bg-gradient-to-r from-emerald-500 to-cyan-500',
+    iconColor: 'text-emerald-600 dark:text-emerald-400',
+    title: 'Attendance Management',
+    body: 'Daily register drafting and submission with GPS campus verification, full audit logs, and real-time parent visibility.',
+  },
+  {
+    num: '04',
+    icon: Award,
+    bar: 'bg-gradient-to-r from-purple-600 to-blue-600',
+    iconColor: 'text-purple-600 dark:text-purple-400',
+    title: 'Examination Management',
+    body: 'Schedule multi-subject exams, enter bounded marks validated against max scores, and publish student report views.',
+  },
+  {
+    num: '05',
+    icon: BookOpenCheck,
+    bar: 'bg-gradient-to-r from-amber-400 to-orange-500',
+    iconColor: 'text-orange-600 dark:text-amber-400',
+    title: 'Homework Management',
+    body: 'Assign homework with reference attachments or blackboard images, collect student submissions, and send inline feedback.',
+  },
+  {
+    num: '06',
+    icon: Layers,
+    bar: 'bg-gradient-to-r from-cyan-500 to-purple-600',
+    iconColor: 'text-cyan-600 dark:text-cyan-400',
+    title: 'Class Management',
+    body: 'Organize grades, sections, campus rooms, and subject rosters cleanly with zero cross-school data overlap.',
+  },
+  {
+    num: '07',
+    icon: CalendarClock,
+    bar: 'bg-gradient-to-r from-blue-600 to-purple-600',
+    iconColor: 'text-indigo-600 dark:text-indigo-400',
+    title: 'Timetable Management',
+    body: 'Build conflict-checked weekly schedules from Period 1 onward with AI-assisted period balancing and Excel imports.',
+  },
+  {
+    num: '08',
+    icon: BarChart3,
+    bar: 'bg-gradient-to-r from-purple-600 to-orange-500',
+    iconColor: 'text-purple-600 dark:text-amber-400',
+    title: 'Reports and Analytics',
+    body: 'Track attendance trends, exam score distributions, coordinator alerts, and institutional readiness from one command hub.',
+  },
+];
+
+const HOW_IT_WORKS_STEPS = [
+  {
+    step: '01',
+    bar: 'bg-cyan-500',
+    badgeBg: 'from-cyan-500 to-blue-600',
+    numColor: 'text-sky-600 dark:text-cyan-400',
+    title: 'Register Your School',
+    desc: 'Submit your School or Coaching Institute application free with GPS-verified campus coordinates and receive a trackable Application Number.',
+  },
+  {
+    step: '02',
+    bar: 'bg-blue-600',
+    badgeBg: 'from-blue-600 to-indigo-600',
+    numColor: 'text-blue-600 dark:text-blue-400',
+    title: 'Configure Your Institution',
+    desc: 'Once approved, receive dedicated Campus Access Codes and set up classrooms, sections, rooms, and exam structures in minutes.',
+  },
+  {
+    step: '03',
+    bar: 'bg-purple-600',
+    badgeBg: 'from-purple-600 to-pink-600',
+    numColor: 'text-purple-600 dark:text-purple-400',
+    title: 'Add Teachers and Students',
+    desc: 'Bulk-import student rosters via CSV or issue role access codes so faculty and learners connect to the right school automatically.',
+  },
+  {
+    step: '04',
+    bar: 'bg-gradient-to-r from-amber-400 to-orange-500',
+    badgeBg: 'from-amber-400 to-orange-500',
+    numColor: 'text-orange-600 dark:text-amber-400',
+    title: 'Start Managing Your School',
+    desc: 'Publish Period-1 timetables, record daily attendance, grade assessments, and share announcements across all four role portals.',
   },
 ];
 
@@ -97,6 +210,14 @@ export default function LandingPage() {
       .catch(() => undefined);
   }, []);
 
+  const scrollToSection = (id: string) => {
+    setMobileMenuOpen(false);
+    const el = document.getElementById(id);
+    if (el) {
+      el.scrollIntoView({ behavior: prefersReducedMotion ? 'auto' : 'smooth', block: 'start' });
+    }
+  };
+
   const handleEnquirySubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setEnquiryError('');
@@ -138,40 +259,73 @@ export default function LandingPage() {
 
   return (
     <div className="min-h-[100dvh] bg-[#F8FAFC] dark:bg-[#070B18] text-slate-900 dark:text-slate-100 transition-colors duration-200">
-      {/* Sticky Top Navigation */}
-      <header
-        className={`sticky top-0 z-40 transition-all duration-200 border-b safe-top ${
+      {/* Sticky Top Navigation with Smooth Top Entrance & Scroll Glass Transition */}
+      <motion.header
+        initial={prefersReducedMotion ? false : { opacity: 0, y: -14 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.36, ease: MOTION_EASE.out }}
+        className={`sticky top-0 z-40 transition-all duration-300 border-b safe-top ${
           scrolled
-            ? 'bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-slate-200 dark:border-slate-800 py-3 shadow-xs'
-            : 'bg-[#0B1128] border-indigo-950 py-4'
+            ? 'bg-white/88 dark:bg-slate-900/88 backdrop-blur-md border-slate-200/90 dark:border-slate-800 py-3 shadow-sm'
+            : 'bg-[#080D21]/92 backdrop-blur-sm border-indigo-950/70 py-4'
         }`}
       >
         <div className="max-w-7xl mx-auto px-4 sm:px-6 flex items-center justify-between gap-4 sm:gap-8">
-          <Link
-            to="/"
-            className="whitespace-nowrap shrink-0 hover:opacity-90 transition-opacity"
+          <motion.div
+            initial={prefersReducedMotion ? false : { opacity: 0 }}
+            animate={{ opacity: 1 }}
+            transition={{ duration: 0.45, delay: 0.08 }}
+            className="shrink-0"
           >
-            <BrandLogo size="md" tone={scrolled && !isDark ? 'light' : 'dark'} />
-          </Link>
+            <Link
+              to="/"
+              className="whitespace-nowrap shrink-0 hover:opacity-90 transition-opacity inline-flex"
+            >
+              <BrandLogo size="md" tone={scrolled && !isDark ? 'light' : 'dark'} />
+            </Link>
+          </motion.div>
 
           <nav
             aria-label="Primary Navigation"
-            className={`hidden lg:flex items-center gap-7 text-sm font-medium ${
+            className={`hidden lg:flex items-center gap-6 text-sm font-medium ${
               scrolled ? 'text-slate-600 dark:text-slate-300' : 'text-slate-200'
             }`}
           >
-            <a href="#features" className="nav-link-underline hover:text-cyan-400 transition-colors whitespace-nowrap shrink-0">
+            <button
+              type="button"
+              onClick={() => scrollToSection('features')}
+              className="nav-link-underline hover:text-cyan-400 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
               Features
-            </a>
-            <a href="#portals" className="nav-link-underline hover:text-blue-400 transition-colors whitespace-nowrap shrink-0">
+            </button>
+            <button
+              type="button"
+              onClick={() => scrollToSection('portals')}
+              className="nav-link-underline hover:text-blue-400 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
               For Schools
-            </a>
-            <a href="#how-it-works" className="nav-link-underline hover:text-purple-400 transition-colors whitespace-nowrap shrink-0">
+            </button>
+            <button
+              type="button"
+              onClick={() => scrollToSection('how-it-works')}
+              className="nav-link-underline hover:text-purple-400 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
               How It Works
-            </a>
-            <a href="#contact" className="nav-link-underline hover:text-amber-400 transition-colors whitespace-nowrap shrink-0">
+            </button>
+            <button
+              type="button"
+              onClick={() => scrollToSection('testimonials')}
+              className="nav-link-underline hover:text-cyan-400 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              Testimonials
+            </button>
+            <button
+              type="button"
+              onClick={() => scrollToSection('contact')}
+              className="nav-link-underline hover:text-amber-400 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
               Contact
-            </a>
+            </button>
           </nav>
 
           <div className="hidden lg:flex items-center gap-3 shrink-0">
@@ -248,12 +402,13 @@ export default function LandingPage() {
               transition={{ duration: 0.18, ease: MOTION_EASE.out }}
               className="lg:hidden bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 px-6 py-5 space-y-4 shadow-md"
             >
-              <div className="flex flex-col gap-3 text-sm font-medium text-slate-700 dark:text-slate-200">
-                <a href="#features" onClick={() => setMobileMenuOpen(false)}>Features</a>
-                <a href="#portals" onClick={() => setMobileMenuOpen(false)}>For Schools</a>
-                <a href="#how-it-works" onClick={() => setMobileMenuOpen(false)}>How It Works</a>
-                <a href="#faq" onClick={() => setMobileMenuOpen(false)}>FAQ</a>
-                <a href="#contact" onClick={() => setMobileMenuOpen(false)}>Contact</a>
+              <div className="flex flex-col gap-3 text-sm font-medium text-slate-700 dark:text-slate-200 items-start">
+                <button type="button" onClick={() => scrollToSection('features')}>Features</button>
+                <button type="button" onClick={() => scrollToSection('portals')}>For Schools</button>
+                <button type="button" onClick={() => scrollToSection('how-it-works')}>How It Works</button>
+                <button type="button" onClick={() => scrollToSection('testimonials')}>Testimonials</button>
+                <button type="button" onClick={() => scrollToSection('faq')}>FAQ</button>
+                <button type="button" onClick={() => scrollToSection('contact')}>Contact</button>
                 <Link to="/application-status" onClick={() => setMobileMenuOpen(false)} className="text-teal-700 dark:text-blue-400">
                   Track Application Status
                 </Link>
@@ -275,10 +430,10 @@ export default function LandingPage() {
             </motion.div>
           )}
         </AnimatePresence>
-      </header>
+      </motion.header>
 
-      {/* Hero Section: Cosmic Midnight Indigo with SJ Ribbon Spectrum Ambient Orbs & Emblem Showcase */}
-      <section className="bg-gradient-to-br from-[#080D21] via-[#0E1638] to-[#16204E] text-white relative overflow-hidden">
+      {/* Hero Section: Cosmic Midnight Indigo with Animated Gradient Drift & Floating Particles */}
+      <section className="bg-gradient-to-br from-[#080D21] via-[#0F1B46] to-[#1A1347] animate-gradient-slow text-white relative overflow-hidden">
         <div
           className="hidden md:block absolute -top-24 -right-12 w-[460px] h-[460px] rounded-full pointer-events-none opacity-25 blur-3xl animate-orb-slow"
           style={{ background: 'radial-gradient(circle, #FF6B00 0%, transparent 70%)' }}
@@ -299,6 +454,24 @@ export default function LandingPage() {
           style={{ background: 'radial-gradient(circle, #00D4FF 0%, transparent 70%)' }}
           aria-hidden="true"
         />
+        {/* Lightweight Decorative Floating Particles (GPU opacity/transform only, hidden on reduced motion/mobile) */}
+        {!prefersReducedMotion && (
+          <div className="hidden md:block pointer-events-none" aria-hidden="true">
+            <span className="absolute top-20 left-[12%] w-2 h-2 rounded-full bg-cyan-400/50 animate-particle-float" />
+            <span
+              className="absolute top-44 left-[42%] w-1.5 h-1.5 rounded-full bg-purple-400/50 animate-particle-float"
+              style={{ animationDelay: '1.6s' }}
+            />
+            <span
+              className="absolute bottom-24 left-[24%] w-2.5 h-2.5 rounded-full bg-blue-400/40 animate-particle-float"
+              style={{ animationDelay: '2.8s' }}
+            />
+            <span
+              className="absolute top-32 right-[18%] w-2 h-2 rounded-full bg-amber-400/45 animate-particle-float"
+              style={{ animationDelay: '0.9s' }}
+            />
+          </div>
+        )}
         <div
           className="absolute inset-0 pointer-events-none opacity-15"
           style={{
@@ -308,65 +481,80 @@ export default function LandingPage() {
         />
 
         <div className="max-w-7xl mx-auto px-6 py-16 lg:py-24 relative grid lg:grid-cols-12 gap-10 lg:gap-12 items-center">
-          <motion.div
-            variants={getStaggerContainerVariants(prefersReducedMotion, 0.08)}
-            initial="hidden"
-            animate="visible"
-            className="lg:col-span-8 max-w-4xl"
-          >
+          <div className="lg:col-span-7 max-w-4xl">
             <motion.p
-              variants={getStaggerItemVariants(prefersReducedMotion, 10)}
+              initial={prefersReducedMotion ? false : { opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.4, ease: MOTION_EASE.out }}
               className="text-xs font-semibold text-cyan-300 tracking-wide mb-3.5"
             >
               100% Free for Schools &amp; Institutes · Verified Onboarding · Strict Tenant Isolation
             </motion.p>
-            <motion.h1
-              variants={getStaggerItemVariants(prefersReducedMotion, 14)}
+
+            <WordRevealHeading
+              text="Transform Your School Management Experience"
+              accentWords={['School', 'Management']}
               className="font-display font-bold tracking-tight text-white text-balance leading-[1.08]"
-              style={{ fontSize: 'clamp(2.35rem, 4.2vw, 3.65rem)' }}
-            >
-              One unified platform connecting institutional leadership, teachers, and students.
-            </motion.h1>
+              style={{ fontSize: 'clamp(2.35rem, 4.3vw, 3.7rem)' }}
+            />
+
             <motion.p
-              variants={getStaggerItemVariants(prefersReducedMotion, 12)}
-              className="mt-5 text-base sm:text-lg text-slate-200/90 leading-relaxed max-w-2xl"
+              initial={prefersReducedMotion ? false : { opacity: 0, y: 14 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.5, delay: 0.34, ease: MOTION_EASE.out }}
+              className="mt-5 text-base sm:text-lg text-slate-200/95 leading-relaxed max-w-2xl"
             >
-              Register your school or institute completely free, receive dedicated role-specific Campus Access Codes upon
-              verification, and run conflict-checked timetables, attendance, exams, and homework across dedicated portals.
+              One intelligent platform to manage students, teachers, academics and school operations effortlessly.
             </motion.p>
+
             <motion.div
-              variants={getStaggerItemVariants(prefersReducedMotion, 10)}
+              initial={prefersReducedMotion ? false : { opacity: 0, y: 16 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.5, delay: 0.48, ease: MOTION_EASE.out }}
               className="mt-8 flex flex-wrap items-center gap-3.5"
             >
-              <Button variant="primary" size="lg" onClick={() => navigate('/register-school')}>
-                Register Your School Free
+              <Button
+                variant="primary"
+                size="lg"
+                className="bg-gradient-to-r from-cyan-500 via-blue-600 to-purple-600 hover:from-cyan-400 hover:via-blue-500 hover:to-purple-500 border-0 shadow-lg hover:shadow-cyan-500/25 hover:scale-[1.02]"
+                onClick={() => navigate(activeUser ? ROLE_HOME_ROUTES[activeUser.role] : '/register-school')}
+              >
+                {activeUser ? 'Open My Dashboard' : 'Get Started'}
                 <ArrowRight className="w-4 h-4" />
               </Button>
               <Button
                 variant="secondary"
                 size="lg"
-                className="!bg-white/10 !text-white !border-cyan-300/40 hover:!bg-white/20"
-                onClick={() => navigate('/register-institute')}
+                className="!bg-white/10 !text-white !border-cyan-300/40 hover:!bg-white/20 hover:scale-[1.02]"
+                onClick={() => scrollToSection('features')}
               >
-                Register as an Institute
+                Explore Features
               </Button>
-              <Button
-                variant="secondary"
-                size="lg"
-                className="!bg-transparent !text-white !border-indigo-300/40 hover:!bg-white/10"
-                onClick={() => navigate(activeUser ? ROLE_HOME_ROUTES[activeUser.role] : '/login')}
-              >
-                {activeUser ? 'Go to My Portal' : 'Sign In'}
-              </Button>
-              <Link
-                to="/application-status"
-                className="inline-flex items-center justify-center px-3 py-3 text-sm font-medium text-amber-300 hover:text-amber-200 transition-colors whitespace-nowrap"
-              >
+            </motion.div>
+
+            <motion.div
+              initial={prefersReducedMotion ? false : { opacity: 0 }}
+              animate={{ opacity: 1 }}
+              transition={{ duration: 0.45, delay: 0.6 }}
+              className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-slate-300"
+            >
+              <Link to="/login" className="hover:text-white font-medium transition-colors nav-link-underline">
+                Sign In to Existing Portal
+              </Link>
+              <span className="text-indigo-400/50" aria-hidden="true">·</span>
+              <Link to="/register-institute" className="text-cyan-300 hover:text-cyan-200 font-medium transition-colors nav-link-underline">
+                Register Coaching Institute
+              </Link>
+              <span className="text-indigo-400/50" aria-hidden="true">·</span>
+              <Link to="/application-status" className="text-amber-300 hover:text-amber-200 font-medium transition-colors nav-link-underline">
                 Track Application →
               </Link>
             </motion.div>
+
             <motion.div
-              variants={getStaggerItemVariants(prefersReducedMotion, 10)}
+              initial={prefersReducedMotion ? false : { opacity: 0, y: 12 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.45, delay: 0.66, ease: MOTION_EASE.out }}
               className="mt-10 pt-8 border-t border-indigo-400/25 grid grid-cols-1 sm:grid-cols-3 gap-6 max-w-2xl"
             >
               <div>
@@ -382,29 +570,49 @@ export default function LandingPage() {
                 <p className="text-xs text-slate-300 mt-1">Auto-identifies campus, role &amp; class</p>
               </div>
             </motion.div>
-          </motion.div>
+          </div>
 
-          {/* Hero SJ Brand Mark Showcase */}
+          {/* Hero SJ Brand Mark Showcase + Gently Floating Preview Cards */}
           <motion.div
-            initial={prefersReducedMotion ? false : { opacity: 0, scale: 0.96 }}
+            initial={prefersReducedMotion ? false : { opacity: 0, scale: 0.92 }}
             animate={{ opacity: 1, scale: 1 }}
-            transition={{ duration: 0.35, ease: MOTION_EASE.out }}
-            className="hidden lg:flex lg:col-span-4 justify-center"
+            transition={{ duration: 0.65, delay: 0.2, ease: MOTION_EASE.out }}
+            className="hidden lg:flex lg:col-span-5 justify-center relative py-4"
           >
-            <div className="w-full max-w-[320px] rounded-2xl bg-[#090E23]/85 border border-indigo-400/25 p-7 shadow-2xl relative overflow-hidden">
+            {/* Floating top-left micro card */}
+            <motion.div
+              animate={prefersReducedMotion ? undefined : { y: [0, -7, 0] }}
+              transition={{ duration: 5.5, repeat: Infinity, ease: 'easeInOut' }}
+              className="absolute -top-2 left-2 z-10 rounded-xl bg-[#0B122C]/95 border border-cyan-400/35 px-3.5 py-2.5 shadow-xl backdrop-blur-md"
+            >
+              <p className="text-[10px] font-semibold text-cyan-300 uppercase tracking-wider">Period 1 Ready</p>
+              <p className="text-xs font-bold text-white mt-0.5">AI Timetable Generator</p>
+            </motion.div>
+
+            {/* Center Brand Emblem Card */}
+            <div className="w-full max-w-[330px] rounded-2xl bg-[#090E23]/90 border border-indigo-400/25 p-7 shadow-2xl relative overflow-hidden">
               <div className="h-1 w-full sj-spectrum-bar absolute top-0 left-0" aria-hidden="true" />
               <div className="flex flex-col items-center text-center pt-2">
-                <div className="w-40 h-40 flex items-center justify-center">
+                <motion.div
+                  initial={prefersReducedMotion ? false : { scale: 0.86, opacity: 0 }}
+                  animate={{ scale: 1, opacity: 1 }}
+                  transition={{ duration: 0.6, delay: 0.28, ease: MOTION_EASE.out }}
+                  className="w-40 h-40 flex items-center justify-center relative"
+                >
+                  <div
+                    className="absolute inset-2 rounded-full bg-gradient-to-tr from-cyan-500/20 via-purple-500/15 to-amber-500/20 blur-xl"
+                    aria-hidden="true"
+                  />
                   <img
                     src={SJ_LOGO_URL}
                     alt="SJ Academia One emblem"
                     referrerPolicy="no-referrer"
-                    className="w-full h-full object-contain drop-shadow-[0_12px_28px_rgba(0,212,255,0.28)]"
+                    className="relative w-full h-full object-contain drop-shadow-[0_12px_28px_rgba(0,212,255,0.3)]"
                   />
-                </div>
+                </motion.div>
                 <p className="mt-4 font-display text-lg font-bold text-white tracking-tight">SJ Academia One</p>
                 <p className="mt-1 text-xs text-slate-300 leading-relaxed">
-                  Unified multi-tenant campus OS for Schools &amp; Coaching Institutes
+                  Smart School Management System for Schools &amp; Coaching Institutes
                 </p>
                 <div className="mt-5 w-full pt-4 border-t border-indigo-400/20 grid grid-cols-2 gap-3 text-left text-xs">
                   <div>
@@ -418,88 +626,54 @@ export default function LandingPage() {
                 </div>
               </div>
             </div>
+
+            {/* Floating bottom-right micro card */}
+            <motion.div
+              animate={prefersReducedMotion ? undefined : { y: [0, 7, 0] }}
+              transition={{ duration: 6.2, repeat: Infinity, ease: 'easeInOut', delay: 0.8 }}
+              className="absolute -bottom-2 right-2 z-10 rounded-xl bg-[#0B122C]/95 border border-purple-400/35 px-3.5 py-2.5 shadow-xl backdrop-blur-md"
+            >
+              <p className="text-[10px] font-semibold text-purple-300 uppercase tracking-wider">Tenant Isolated</p>
+              <p className="text-xs font-bold text-white mt-0.5">Strict Campus Security</p>
+            </motion.div>
           </motion.div>
         </div>
       </section>
 
-      {/* Core Capabilities */}
+      {/* Animated Dashboard Preview Section (KPI Count-ups, Trend Graph, Attendance Ring, Subject Bars) */}
+      <AnimatedDashboardPreview />
+
+      {/* 8 Core Management Features */}
       <section id="features" className="max-w-7xl mx-auto px-6 py-16">
-        <div className="max-w-2xl">
+        <RevealBlock direction="up" className="max-w-2xl">
           <p className="text-xs font-semibold text-sky-700 dark:text-cyan-400 tracking-wide">Platform Capabilities</p>
           <h2 className="mt-2 text-2xl sm:text-3xl font-bold font-display text-[#0B1128] dark:text-white tracking-tight text-balance">
-            Structured school administration without fragmented spreadsheets
+            Eight integrated academic modules built for modern institutions
           </h2>
-        </div>
+        </RevealBlock>
 
         <motion.div
           variants={getStaggerContainerVariants(prefersReducedMotion, 0.06)}
           initial="hidden"
           whileInView="visible"
-          viewport={{ once: true, amount: 0.15 }}
-          className="mt-10 grid md:grid-cols-2 lg:grid-cols-3 gap-5"
+          viewport={VIEWPORT_ONCE}
+          className="mt-10 grid sm:grid-cols-2 lg:grid-cols-4 gap-5"
         >
-          {[
-            {
-              num: '01',
-              icon: Building2,
-              bar: 'bg-cyan-500',
-              iconColor: 'text-sky-600 dark:text-cyan-400',
-              title: 'Multi-School Tenant Isolation',
-              body: 'Every class, roster, attendance sheet, and result carries an enforced schoolId key verified in Firestore security rules.',
-            },
-            {
-              num: '02',
-              icon: ShieldCheck,
-              bar: 'bg-blue-600',
-              iconColor: 'text-blue-600 dark:text-blue-400',
-              title: 'Unified Role-Free Sign-In',
-              body: 'One login form for every user. Credentials automatically resolve role, school scope, and forced password resets.',
-            },
-            {
-              num: '03',
-              icon: CalendarClock,
-              bar: 'bg-purple-600',
-              iconColor: 'text-purple-600 dark:text-purple-400',
-              title: 'Conflict-Checked Timetables & Rooms',
-              body: 'Detect teacher, class, and room double-bookings plus room capacity conflicts before publishing schedules.',
-            },
-            {
-              num: '04',
-              icon: ClipboardCheck,
-              bar: 'bg-gradient-to-r from-amber-400 to-orange-500',
-              iconColor: 'text-orange-600 dark:text-amber-400',
-              title: 'Audited Attendance & Bounded Marks',
-              body: 'Teachers draft and submit daily attendance with change histories and enter exam marks validated against max marks.',
-            },
-            {
-              num: '05',
-              icon: BookOpenCheck,
-              bar: 'bg-cyan-500',
-              iconColor: 'text-sky-600 dark:text-cyan-400',
-              title: 'Homework, Submissions & CSV Bulk Ops',
-              body: 'Import students via validated CSV templates, assign homework, collect files, and return inline teacher feedback.',
-            },
-            {
-              num: '06',
-              icon: BellRing,
-              bar: 'bg-purple-600',
-              iconColor: 'text-purple-600 dark:text-purple-400',
-              title: 'Push & In-App Notification Engine',
-              body: 'Real-time alerts for announcements, homework reminders, and published exams with per-user preference controls.',
-            },
-          ].map((f) => {
+          {FEATURE_CARDS.map((f) => {
             const Icon = f.icon;
             return (
               <motion.div
                 key={f.num}
-                variants={getStaggerItemVariants(prefersReducedMotion, 12)}
-                className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden transition-all duration-200 hover:-translate-y-0.5 hover:border-blue-300 dark:hover:border-indigo-700 hover:shadow-sm"
+                variants={getStaggerItemVariants(prefersReducedMotion, 14)}
+                className="group bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden transition-all duration-200 hover:-translate-y-1 hover:border-blue-400/70 dark:hover:border-cyan-500/60 hover:shadow-md"
               >
-                <div className={`h-1 w-full ${f.bar}`} aria-hidden="true" />
+                <div className={`h-1 w-full ${f.bar} transition-opacity duration-200 opacity-85 group-hover:opacity-100`} aria-hidden="true" />
                 <div className="p-5">
                   <div className="flex items-center justify-between mb-3.5">
                     <span className="text-xs font-mono text-slate-400">{f.num}</span>
-                    <Icon className={`w-5 h-5 ${f.iconColor}`} />
+                    <div className="p-2 rounded-lg bg-slate-50 dark:bg-slate-800/80 transition-transform duration-200 group-hover:scale-110 group-hover:rotate-3">
+                      <Icon className={`w-5 h-5 ${f.iconColor}`} />
+                    </div>
                   </div>
                   <h3 className="text-base font-bold font-display text-[#0B1128] dark:text-white">{f.title}</h3>
                   <p className="mt-1.5 text-sm text-slate-600 dark:text-slate-300 leading-relaxed">{f.body}</p>
@@ -513,7 +687,7 @@ export default function LandingPage() {
       {/* Role-Based Portals + Free Forever Banner */}
       <section id="portals" className="bg-white dark:bg-slate-900/60 border-y border-slate-200 dark:border-slate-800 py-16">
         <div className="max-w-7xl mx-auto px-6">
-          <div className="flex flex-wrap items-end justify-between gap-4">
+          <RevealBlock direction="up" className="flex flex-wrap items-end justify-between gap-4">
             <div className="max-w-2xl">
               <p className="text-xs font-semibold text-purple-700 dark:text-purple-400 tracking-wide">Role-Based Portals</p>
               <h2 className="mt-2 text-2xl sm:text-3xl font-bold font-display text-[#0B1128] dark:text-white tracking-tight text-balance">
@@ -524,13 +698,13 @@ export default function LandingPage() {
               <Sparkles className="w-4 h-4 text-blue-600 dark:text-cyan-400 shrink-0" />
               100% Free Unlimited Access for Every School
             </div>
-          </div>
+          </RevealBlock>
 
           <motion.div
             variants={getStaggerContainerVariants(prefersReducedMotion, 0.05)}
             initial="hidden"
             whileInView="visible"
-            viewport={{ once: true, amount: 0.15 }}
+            viewport={VIEWPORT_ONCE}
             className="mt-10 grid md:grid-cols-2 lg:grid-cols-4 gap-4"
           >
             {[
@@ -570,7 +744,7 @@ export default function LandingPage() {
               <motion.div
                 key={p.role}
                 variants={getStaggerItemVariants(prefersReducedMotion, 10)}
-                className="bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden flex flex-col transition-all duration-200 hover:border-blue-200 dark:hover:border-indigo-700 hover:bg-white dark:hover:bg-slate-800/90 hover:shadow-xs"
+                className="bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden flex flex-col transition-all duration-200 hover:-translate-y-0.5 hover:border-blue-300 dark:hover:border-indigo-700 hover:bg-white dark:hover:bg-slate-800/90 hover:shadow-sm"
               >
                 <div className={`h-1 w-full ${p.bar}`} aria-hidden="true" />
                 <div className="p-5 flex flex-col flex-1">
@@ -591,47 +765,82 @@ export default function LandingPage() {
         </div>
       </section>
 
-      {/* How Onboarding Works */}
+      {/* How It Works Section with Animated Connecting Line & Number Indicators */}
       <section id="how-it-works" className="max-w-7xl mx-auto px-6 py-16">
-        <div className="max-w-2xl">
-          <p className="text-xs font-semibold text-orange-600 dark:text-amber-400 tracking-wide">Onboarding Workflow</p>
+        <RevealBlock direction="up" className="max-w-2xl">
+          <p className="text-xs font-semibold text-orange-600 dark:text-amber-400 tracking-wide">How It Works</p>
           <h2 className="mt-2 text-2xl sm:text-3xl font-bold font-display text-[#0B1128] dark:text-white tracking-tight text-balance">
             From school registration to live classrooms in four structured steps
           </h2>
-        </div>
+        </RevealBlock>
 
-        <motion.div
-          variants={getStaggerContainerVariants(prefersReducedMotion, 0.06)}
-          initial="hidden"
-          whileInView="visible"
-          viewport={{ once: true, amount: 0.15 }}
-          className="mt-10 grid md:grid-cols-4 gap-5"
-        >
-          {[
-            { step: '01', bar: 'bg-cyan-500', numColor: 'text-sky-600 dark:text-cyan-400', title: 'Free 6-Step Application', desc: 'Submit School or Institute details, GPS-verified campus address, Principal, and academic structure to receive a trackable Application Number.' },
-            { step: '02', bar: 'bg-blue-600', numColor: 'text-blue-600 dark:text-blue-400', title: 'Platform Verification', desc: 'Our verification team approves your institution and auto-issues a unique Access Code while enabling Principal Email & Google login.' },
-            { step: '03', bar: 'bg-purple-600', numColor: 'text-purple-600 dark:text-purple-400', title: 'Post-Approval Setup', desc: 'Principal configures classes, sections, campus rooms, and pre-registers staff & student email IDs.' },
-            { step: '04', bar: 'bg-gradient-to-r from-amber-400 to-orange-500', numColor: 'text-orange-600 dark:text-amber-400', title: 'Smart Member Access', desc: 'Registered emails enter directly on sign-in; members enter their role access code to auto-identify school, role & class.' },
-          ].map((item) => (
+        <div className="relative mt-10">
+          {/* Desktop Animated Connecting Gradient Line */}
+          <div className="hidden md:block absolute top-6 left-[12%] right-[12%] h-0.5 bg-slate-200 dark:bg-slate-800 rounded-full overflow-hidden" aria-hidden="true">
             <motion.div
-              key={item.step}
-              variants={getStaggerItemVariants(prefersReducedMotion, 10)}
-              className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden transition-all duration-200 hover:border-blue-200 dark:hover:border-indigo-700 hover:shadow-sm"
-            >
-              <div className={`h-1 w-full ${item.bar}`} aria-hidden="true" />
-              <div className="p-5">
-                <p className={`text-2xl font-bold font-mono tabular-nums ${item.numColor}`}>{item.step}</p>
-                <h3 className="mt-2.5 text-base font-bold font-display text-[#0B1128] dark:text-white">{item.title}</h3>
-                <p className="mt-1.5 text-sm text-slate-600 dark:text-slate-300 leading-relaxed">{item.desc}</p>
-              </div>
-            </motion.div>
-          ))}
-        </motion.div>
+              className="h-full w-full sj-spectrum-bar origin-left"
+              initial={prefersReducedMotion ? { scaleX: 1 } : { scaleX: 0 }}
+              whileInView={{ scaleX: 1 }}
+              viewport={VIEWPORT_ONCE}
+              transition={{ duration: 0.95, ease: MOTION_EASE.out }}
+            />
+          </div>
+
+          <motion.div
+            variants={getStaggerContainerVariants(prefersReducedMotion, 0.12)}
+            initial="hidden"
+            whileInView="visible"
+            viewport={VIEWPORT_ONCE}
+            className="grid md:grid-cols-4 gap-5 relative"
+          >
+            {HOW_IT_WORKS_STEPS.map((item, idx) => (
+              <motion.div
+                key={item.step}
+                variants={getStaggerItemVariants(prefersReducedMotion, 14)}
+                className="flex flex-col"
+              >
+                {/* Animated Number Indicator */}
+                <div className="flex items-center gap-3 mb-4">
+                  <motion.div
+                    initial={prefersReducedMotion ? { scale: 1 } : { scale: 0.75, opacity: 0 }}
+                    whileInView={{ scale: 1, opacity: 1 }}
+                    viewport={VIEWPORT_ONCE}
+                    transition={{
+                      duration: 0.35,
+                      delay: prefersReducedMotion ? 0 : 0.1 + idx * 0.12,
+                      ease: MOTION_EASE.out,
+                    }}
+                    className={`w-12 h-12 rounded-xl bg-gradient-to-br ${item.badgeBg} text-white font-mono font-bold text-base flex items-center justify-center shadow-md ring-4 ring-[#F8FAFC] dark:ring-[#070B18] shrink-0`}
+                  >
+                    {item.step}
+                  </motion.div>
+                  <span className={`text-xs font-semibold uppercase tracking-wider ${item.numColor} md:hidden`}>
+                    Step {item.step}
+                  </span>
+                </div>
+
+                <div className="flex-1 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden transition-all duration-200 hover:-translate-y-0.5 hover:border-blue-300 dark:hover:border-indigo-700 hover:shadow-sm">
+                  <div className={`h-1 w-full ${item.bar}`} aria-hidden="true" />
+                  <div className="p-5">
+                    <h3 className="text-base font-bold font-display text-[#0B1128] dark:text-white">{item.title}</h3>
+                    <p className="mt-1.5 text-sm text-slate-600 dark:text-slate-300 leading-relaxed">{item.desc}</p>
+                  </div>
+                </div>
+              </motion.div>
+            ))}
+          </motion.div>
+        </div>
       </section>
+
+      {/* Platform Architecture Statistics Band */}
+      <PlatformStatsBand />
+
+      {/* Interactive Testimonials Carousel */}
+      <TestimonialsCarousel />
 
       {/* FAQ + School Registration Enquiry & Contact */}
       <section id="faq" className="bg-white dark:bg-slate-900/60 border-t border-slate-200 dark:border-slate-800 py-16">
-        <div className="max-w-7xl mx-auto px-6 grid lg:grid-cols-12 gap-12 items-start">
+        <RevealBlock direction="up" className="max-w-7xl mx-auto px-6 grid lg:grid-cols-12 gap-12 items-start">
           {/* FAQ Column */}
           <div className="lg:col-span-5">
             <p className="text-xs font-semibold text-sky-700 dark:text-cyan-400 tracking-wide">Frequently Asked Questions</p>
@@ -804,30 +1013,58 @@ export default function LandingPage() {
             )}
             </div>
           </div>
-        </div>
+        </RevealBlock>
       </section>
 
-      {/* Quiet Footer */}
-      <footer className="bg-[#0B1128] text-slate-300 border-t border-indigo-950">
+      {/* Premium Animated Footer */}
+      <footer className="bg-[#0B1128] text-slate-300 border-t border-indigo-950 overflow-hidden">
         <div className="h-0.5 w-full sj-spectrum-bar" aria-hidden="true" />
-        <div className="max-w-7xl mx-auto px-6 py-10 flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
-          <div>
+        <RevealBlock direction="up" distance={12} className="max-w-7xl mx-auto px-6 py-10 flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
+          <motion.div
+            initial={prefersReducedMotion ? false : { opacity: 0 }}
+            whileInView={{ opacity: 1 }}
+            viewport={VIEWPORT_ONCE}
+            transition={{ duration: 0.5, ease: MOTION_EASE.out }}
+          >
             <BrandLogo
               size="sm"
               tone="dark"
-              subtitle="Free Multi-School Management Platform · Strict Tenant Isolation"
+              subtitle="Smart School Management System · Strict Tenant Isolation"
             />
-          </div>
+          </motion.div>
           <div className="flex flex-wrap items-center gap-6 text-xs">
-            <Link to="/register-school" className="text-amber-300 hover:text-amber-200 font-medium transition-colors">Register School</Link>
-            <Link to="/register-institute" className="text-cyan-300 hover:text-cyan-200 font-medium transition-colors">Register Institute</Link>
-            <Link to="/application-status" className="hover:text-white transition-colors">Track Application</Link>
-            <a href="#features" className="hover:text-white transition-colors">Features</a>
-            <Link to="/login" className="hover:text-white transition-colors">Sign In</Link>
-            <Link to="/privacy" className="hover:text-white transition-colors">Privacy Policy</Link>
-            <Link to="/terms" className="hover:text-white transition-colors">Terms of Service</Link>
+            <Link to="/register-school" className="nav-link-underline text-amber-300 hover:text-amber-200 font-medium transition-colors">Register School</Link>
+            <Link to="/register-institute" className="nav-link-underline text-cyan-300 hover:text-cyan-200 font-medium transition-colors">Register Institute</Link>
+            <Link to="/application-status" className="nav-link-underline hover:text-white transition-colors">Track Application</Link>
+            <button type="button" onClick={() => scrollToSection('features')} className="nav-link-underline hover:text-white transition-colors cursor-pointer">Features</button>
+            <Link to="/login" className="nav-link-underline hover:text-white transition-colors">Sign In</Link>
+            <Link to="/privacy" className="nav-link-underline hover:text-white transition-colors">Privacy Policy</Link>
+            <Link to="/terms" className="nav-link-underline hover:text-white transition-colors">Terms of Service</Link>
+            <div className="flex items-center gap-2 pl-2 border-l border-indigo-900/80">
+              <a
+                href={`mailto:${settings.supportEmail || 'support@academiaone.edu'}`}
+                aria-label="Email Support"
+                className="p-2 rounded-lg bg-white/5 hover:bg-white/10 text-slate-300 hover:text-cyan-300 transition-all duration-200 hover:-translate-y-0.5 hover:scale-105"
+              >
+                <Mail className="w-3.5 h-3.5" />
+              </a>
+              <Link
+                to="/privacy"
+                aria-label="Campus Security Standards"
+                className="p-2 rounded-lg bg-white/5 hover:bg-white/10 text-slate-300 hover:text-purple-300 transition-all duration-200 hover:-translate-y-0.5 hover:scale-105"
+              >
+                <ShieldCheck className="w-3.5 h-3.5" />
+              </Link>
+              <Link
+                to="/application-status"
+                aria-label="Track School Portal"
+                className="p-2 rounded-lg bg-white/5 hover:bg-white/10 text-slate-300 hover:text-amber-300 transition-all duration-200 hover:-translate-y-0.5 hover:scale-105"
+              >
+                <Globe className="w-3.5 h-3.5" />
+              </Link>
+            </div>
           </div>
-        </div>
+        </RevealBlock>
       </footer>
     </div>
   );

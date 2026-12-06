@@ -14,7 +14,10 @@ import {
   getModalBackdropVariants,
   getModalDialogVariants,
   getToastVariants,
+  MOTION_DURATION,
+  MOTION_EASE,
 } from '../../lib/motion';
+import { AnimatedProgressBar, CountUpNumber } from './MotionPrimitives';
 
 // ============================================================================
 // Toast Feedback System (Animated Slide/Fade + Longer Error Persistence)
@@ -114,7 +117,7 @@ export function GoogleLogo({ className = 'w-4 h-4 shrink-0' }: { className?: str
 }
 
 // ============================================================================
-// Buttons (Micro-interaction Hover, Press Scale 0.98, Inline Pending Spinner)
+// Buttons (Micro-interaction Hover Lift/Scale, Click Compression, Spinner)
 // ============================================================================
 interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: 'primary' | 'navy' | 'secondary' | 'danger' | 'success' | 'warning' | 'ghost';
@@ -132,15 +135,15 @@ export function Button({
   ...props
 }: ButtonProps) {
   const base =
-    'inline-flex items-center justify-center gap-2 font-medium rounded-lg transition-all duration-150 ease-out active:scale-[0.98] disabled:active:scale-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap shrink-0 cursor-pointer';
+    'inline-flex items-center justify-center gap-2 font-medium rounded-lg transition-all duration-200 ease-out hover:-translate-y-[1px] active:scale-[0.97] active:translate-y-0 disabled:hover:translate-y-0 disabled:active:scale-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap shrink-0 cursor-pointer';
   const variants: Record<NonNullable<ButtonProps['variant']>, string> = {
-    primary: 'bg-blue-600 text-white hover:bg-blue-700 hover:shadow-sm',
-    navy: 'bg-[#0B1128] dark:bg-blue-600 text-white hover:bg-[#131D42] dark:hover:bg-blue-500 hover:shadow-sm',
+    primary: 'bg-blue-600 text-white hover:bg-blue-700 hover:shadow-md hover:shadow-blue-600/20',
+    navy: 'bg-[#0B1128] dark:bg-blue-600 text-white hover:bg-[#131D42] dark:hover:bg-blue-500 hover:shadow-md',
     secondary:
-      'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-300 dark:border-slate-700 hover:bg-blue-50/40 dark:hover:bg-slate-700/80 hover:border-blue-300 dark:hover:border-slate-600',
-    danger: 'bg-red-600 text-white hover:bg-red-700 hover:shadow-sm',
-    success: 'bg-green-600 text-white hover:bg-green-700 hover:shadow-sm',
-    warning: 'bg-amber-400 text-slate-950 hover:bg-amber-500 hover:shadow-sm',
+      'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-300 dark:border-slate-700 hover:bg-blue-50/40 dark:hover:bg-slate-700/80 hover:border-blue-300 dark:hover:border-slate-600 hover:shadow-xs',
+    danger: 'bg-red-600 text-white hover:bg-red-700 hover:shadow-md hover:shadow-red-600/20',
+    success: 'bg-green-600 text-white hover:bg-green-700 hover:shadow-md hover:shadow-green-600/20',
+    warning: 'bg-amber-400 text-slate-950 hover:bg-amber-500 hover:shadow-md',
     ghost: 'text-slate-600 dark:text-slate-300 hover:text-blue-700 dark:hover:text-cyan-300 hover:bg-blue-50/70 dark:hover:bg-slate-800',
   };
   const sizes: Record<NonNullable<ButtonProps['size']>, string> = {
@@ -208,19 +211,25 @@ export function StatusText({ status }: { status: string }) {
 }
 
 // ============================================================================
-// Single-Elevation Metric Card (SJ Logo Spectrum Top Accent Rule)
+// Single-Elevation Metric Card (Count-Up + Hover Elevation + Spectrum Accent)
 // ============================================================================
 export function StatCard({
   label,
   value,
   subtext,
   tone = 'default',
+  progressPct,
+  delayIndex = 0,
 }: {
   label: string;
   value: string | number;
   subtext?: string;
   tone?: 'default' | 'blue' | 'cyan' | 'violet' | 'sunset' | 'green' | 'yellow' | 'red' | 'teal' | 'amber';
+  progressPct?: number;
+  delayIndex?: number;
 }) {
+  const prefersReducedMotion = useReducedMotion();
+
   const valColor =
     tone === 'blue'
       ? 'text-blue-700 dark:text-blue-400'
@@ -251,22 +260,58 @@ export function StatCard({
                 ? 'bg-rose-600'
                 : 'bg-gradient-to-r from-cyan-500 via-blue-600 to-purple-600';
 
+  const numericMatch = typeof value === 'string' ? value.match(/^(\d+(?:\.\d+)?)(%?)$/) : null;
+  const renderedValue =
+    typeof value === 'number' ? (
+      <CountUpNumber value={value} inViewOnly={false} duration={0.75} />
+    ) : numericMatch ? (
+      <CountUpNumber
+        value={Number(numericMatch[1])}
+        suffix={numericMatch[2]}
+        decimals={numericMatch[1].includes('.') ? 1 : 0}
+        inViewOnly={false}
+        duration={0.75}
+      />
+    ) : (
+      value
+    );
+
   return (
-    <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden flex flex-col justify-between transition-all duration-200 hover:border-blue-200 dark:hover:border-indigo-700/80 hover:shadow-sm">
-      <div className={`h-1 w-full ${topAccent}`} aria-hidden="true" />
+    <motion.div
+      initial={prefersReducedMotion ? false : { opacity: 0, y: 12 }}
+      animate={{ opacity: 1, y: 0 }}
+      whileHover={prefersReducedMotion ? undefined : { y: -2 }}
+      transition={{
+        duration: prefersReducedMotion ? 0.1 : MOTION_DURATION.card,
+        delay: prefersReducedMotion ? 0 : Math.min(delayIndex, 8) * 0.045,
+        ease: MOTION_EASE.out,
+      }}
+      className="group bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden flex flex-col justify-between transition-all duration-200 hover:border-blue-300 dark:hover:border-cyan-500/40 hover:shadow-md"
+    >
+      <div className={`h-1 w-full transition-opacity duration-200 group-hover:opacity-100 opacity-90 ${topAccent}`} aria-hidden="true" />
       <div className="p-5 flex flex-col justify-between gap-2 flex-1">
         <p className="text-xs font-medium text-slate-500 dark:text-slate-400">{label}</p>
         <p className={`text-2xl font-bold font-display tabular-nums tracking-tight ${valColor}`}>
-          {value}
+          {renderedValue}
         </p>
+        {typeof progressPct === 'number' && (
+          <div className="pt-1">
+            <AnimatedProgressBar
+              percent={progressPct}
+              barClassName={topAccent}
+              heightClassName="h-1"
+              inViewOnly={false}
+            />
+          </div>
+        )}
         {subtext && <p className="text-xs text-slate-500 dark:text-slate-400 truncate">{subtext}</p>}
       </div>
-    </div>
+    </motion.div>
   );
 }
 
 // ============================================================================
-// Modal & Confirmation Dialog (Backdrop Fade + 0.98->1 Scale + Focus Return)
+// Modal & Confirmation Dialog (Backdrop Blur + Fade + Scale + Focus Return)
 // ============================================================================
 export function Modal({
   open,
@@ -323,7 +368,7 @@ export function Modal({
           onClick={(e) => {
             if (e.target === e.currentTarget) onClose();
           }}
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-950/50 backdrop-blur-[1px]"
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-950/55 backdrop-blur-xs"
           role="dialog"
           aria-modal="true"
           aria-labelledby="modal-title"
@@ -335,7 +380,7 @@ export function Modal({
             initial="initial"
             animate="animate"
             exit="exit"
-            className={`bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-t-2xl sm:rounded-xl shadow-xl w-full ${maxWidth} max-h-[92dvh] sm:max-h-[90dvh] flex flex-col focus:outline-none safe-bottom text-slate-900 dark:text-slate-100`}
+            className={`bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-t-2xl sm:rounded-xl shadow-2xl w-full ${maxWidth} max-h-[92dvh] sm:max-h-[90dvh] flex flex-col focus:outline-none safe-bottom text-slate-900 dark:text-slate-100`}
           >
             <div className="flex items-start justify-between gap-3 px-4 sm:px-6 py-3.5 sm:py-4 border-b border-slate-200 dark:border-slate-800 shrink-0">
               <div className="min-w-0">
