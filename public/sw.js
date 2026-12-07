@@ -1,8 +1,7 @@
-const CACHE_NAME = 'sj-academia-one-shell-v7';
+const CACHE_NAME = 'sj-academia-one-shell-v8';
 const STATIC_ASSETS = [
   '/',
-  '/manifest.webmanifest?v=7',
-  '/favicon-192x192.png?v=7',
+  '/manifest.webmanifest?v=8',
 ];
 
 self.addEventListener('install', (event) => {
@@ -36,6 +35,8 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin) return;
   if (url.pathname.startsWith('/api/')) return;
   if (/^\/google[a-z0-9]+\.html$/i.test(url.pathname)) return;
+  // Never serve favicons from stale SW cache
+  if (/^\/(favicon|apple-touch-icon|icon-maskable)/i.test(url.pathname)) return;
 
   // Never intercept Vite dev server modules or unbundled source files (/src/*, /@vite/*, .ts/.tsx)
   if (
@@ -63,9 +64,9 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Cache hashed production Vite bundles (/assets/*) and brand/PWA icon assets
+  // Cache hashed production Vite bundles (/assets/*) and webmanifest
   const isHashedAsset = /^\/assets\/.+-[a-zA-Z0-9_-]{6,}\.(js|css)$/i.test(url.pathname);
-  const isStaticMedia = /\.(png|jpg|jpeg|svg|ico|woff2?|webmanifest)$/i.test(url.pathname);
+  const isStaticMedia = /\.(woff2?|webmanifest)$/i.test(url.pathname);
 
   if (isHashedAsset || isStaticMedia) {
     event.respondWith(
