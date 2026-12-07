@@ -369,12 +369,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return () => unsub();
   }, [ensureUserProfile]);
 
-  // Real-time access revocation guard: if Main Head permanently deletes a user's Firestore doc
-  // (or marks them suspended/inactive), immediately revoke their active session and sign out.
+  // Real-time profile sync & access revocation guard: keeps every portal's active user profile
+  // live-synced with Firestore, and immediately signs out non-main_head users if suspended/deleted.
   useEffect(() => {
     if (!firebaseUser || !realProfile || previewPersona) return;
     const email = (firebaseUser.email || '').trim().toLowerCase();
-    if (email === BOOTSTRAPPED_MAIN_HEAD_EMAIL || realProfile.role === 'main_head') return;
+    const isProtectedMainHead = email === BOOTSTRAPPED_MAIN_HEAD_EMAIL || realProfile.role === 'main_head';
 
     let hasSeenServerDoc = false;
 
@@ -386,7 +386,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             hasSeenServerDoc = true;
           }
           const liveProfile = snap.data() as PlatformUser;
-          if (liveProfile.status === 'suspended' || liveProfile.status === 'inactive') {
+          if (!isProtectedMainHead && (liveProfile.status === 'suspended' || liveProfile.status === 'inactive')) {
             setAuthError(`Your account is currently ${liveProfile.status}. Contact your administrator.`);
             setRealProfile(null);
             setActiveSchool(null);
@@ -397,7 +397,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           return;
         }
         // Only force sign-out if the document was confirmed to exist on the server and was subsequently deleted
-        if (!snap.metadata.fromCache && hasSeenServerDoc) {
+        if (!isProtectedMainHead && !snap.metadata.fromCache && hasSeenServerDoc) {
           setAuthError('Your account access has been permanently removed by the platform administrator.');
           setRealProfile(null);
           setActiveSchool(null);

@@ -2612,6 +2612,9 @@ function TeacherMarksView({
     const existing = data.examResults.find((r) => r.examId === selectedExam.id && r.studentId === st.id);
     const grade = computeLetterGrade(num, selectedExam.maxMarks, selectedExam.passingMarks);
 
+    const effectiveStatus: ExamResult['status'] =
+      selectedExam.resultsPublished && status !== 'draft' ? 'published' : status;
+
     try {
       if (existing) {
         const nextAudit = [
@@ -2624,10 +2627,16 @@ function TeacherMarksView({
           },
         ];
         await updateDoc(doc(db, 'examResults', existing.id), {
+          examName: selectedExam.name,
+          subjectName: selectedExam.subjectName,
+          studentUid: st.userId || existing.studentUid || '',
+          studentName: st.name,
+          maxMarks: selectedExam.maxMarks,
+          passingMarks: selectedExam.passingMarks,
           obtainedMarks: num,
           grade,
           remarks: input.remarks.trim(),
-          status,
+          status: effectiveStatus,
           auditHistory: nextAudit,
           updatedAt: serverTimestamp(),
         });
@@ -2648,7 +2657,7 @@ function TeacherMarksView({
           obtainedMarks: num,
           grade,
           remarks: input.remarks.trim(),
-          status,
+          status: effectiveStatus,
           auditHistory: [],
           createdBy: user.uid,
           createdAt: serverTimestamp(),

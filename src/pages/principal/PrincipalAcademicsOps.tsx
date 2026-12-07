@@ -24,6 +24,11 @@ import { db, generateId, handleFirestoreError, OperationType } from '../../lib/f
 import { detectExamConflicts, detectTimetableConflicts } from '../../lib/permissions';
 import { exportToCsv } from '../../lib/csv';
 import { recordAuditLog } from '../../lib/audit';
+import {
+  propagateExamResultsPublication,
+  propagateExamUpdate,
+  propagateSchoolUpdate,
+} from '../../lib/crossPortalSync';
 import { groupClassesByGrade, sanitizePhoneDigits, sortClassesInOrder } from '../../lib/schoolCodes';
 import { partitionTeachersForSubject } from '../../lib/subjectMatching';
 import {
@@ -2060,6 +2065,17 @@ export function PrincipalExamsView({
           roomName: rm?.name || '',
           updatedAt: serverTimestamp(),
         });
+        await propagateExamUpdate({
+          schoolId,
+          examId: id,
+          nextExam: {
+            name: form.name.trim().slice(0, 140),
+            subjectName: form.subjectName.trim().slice(0, 100),
+            classId: form.classId,
+            maxMarks: maxM,
+            passingMarks: passM,
+          },
+        }).catch(() => undefined);
         await recordAuditLog({
           schoolId,
           actorUid: actor.uid,
@@ -2070,7 +2086,7 @@ export function PrincipalExamsView({
           targetId: id,
           targetLabel: `${form.name.trim()} · ${form.subjectName.trim()}`,
         });
-        pushToast('success', 'Examination updated.');
+        pushToast('success', 'Examination updated across all portals.');
       } else {
         await setDoc(doc(db, 'examinations', id), {
           id,
@@ -2145,6 +2161,13 @@ export function PrincipalExamsView({
     if (!canWrite) return;
     const nextVal = !ex[field];
     await updateDoc(doc(db, 'examinations', ex.id), { [field]: nextVal, updatedAt: serverTimestamp() });
+    if (field === 'resultsPublished') {
+      await propagateExamResultsPublication({
+        schoolId,
+        examId: ex.id,
+        resultsPublished: nextVal,
+      }).catch(() => undefined);
+    }
     await recordAuditLog({
       schoolId,
       actorUid: actor.uid,
@@ -2156,7 +2179,7 @@ export function PrincipalExamsView({
       targetLabel: ex.name,
       details: `${field}=${nextVal}`,
     });
-    pushToast('success', `${field === 'resultsPublished' ? 'Results' : 'Schedule'} ${nextVal ? 'published' : 'unpublished'}.`);
+    pushToast('success', `${field === 'resultsPublished' ? 'Results' : 'Schedule'} ${nextVal ? 'published' : 'unpublished'} across all portals.`);
   };
 
   return (
@@ -2806,6 +2829,7 @@ export function PrincipalSchoolSettingsView({
   };
 
   const initialCount = deriveTeachingCount(school);
+  const [schoolNameInput, setSchoolNameInput] = useState(school?.name || '');
   const [address, setAddress] = useState(school?.address || '');
   const [phone, setPhone] = useState(school?.phone || '');
   const [email, setEmail] = useState(school?.email || '');
@@ -2844,6 +2868,7 @@ export function PrincipalSchoolSettingsView({
   useEffect(() => {
     if (!school) return;
     const count = deriveTeachingCount(school);
+    setSchoolNameInput(school.name || '');
     setAddress(school.address || '');
     setPhone(school.phone || '');
     setEmail(school.email || '');
@@ -2983,9 +3008,16 @@ export function PrincipalSchoolSettingsView({
       delete nextSettings.campusLongitude;
     }
 
+    const cleanSchoolName = (schoolNameInput.trim() || school.name).slice(0, 140);
+    if (cleanSchoolName.length < 2) {
+      pushToast('error', 'Institution name must be at least 2 characters.');
+      return;
+    }
+
     setSaving(true);
     try {
       await updateDoc(doc(db, 'schools', school.id), {
+        name: cleanSchoolName,
         address: address.trim().slice(0, 300),
         phone: phone.trim().slice(0, 32),
         email: email.trim().slice(0, 160),
@@ -2993,6 +3025,13 @@ export function PrincipalSchoolSettingsView({
         settings: nextSettings,
         updatedAt: serverTimestamp(),
       });
+      await propagateSchoolUpdate({
+        schoolId: school.id,
+        previousSchool: school,
+        nextName: cleanSchoolName,
+        nextPeriodSchedule: sanitizedSchedule,
+        actorUid: actor.uid,
+      }).catch(() => undefined);
       await recordAuditLog({
         schoolId: school.id,
         actorUid: actor.uid,
@@ -3001,10 +3040,10 @@ export function PrincipalSchoolSettingsView({
         action: 'UPDATE_SCHOOL_SETTINGS',
         targetType: 'school',
         targetId: school.id,
-        targetLabel: school.name,
+        targetLabel: cleanSchoolName,
         details: `Teaching periods/day: ${teachingCount}, Breaks: ${sanitizedSchedule.length - teachingCount}, Attendance radius: ${parsedRadius}m${teacherWindowEnabled ? `, Teacher check-in hours: ${teacherStartTime}-${teacherEndTime}` : ''}.`,
       }).catch(() => undefined);
-      pushToast('success', 'School settings, bell timings, and teacher attendance hours saved.');
+      pushToast('success', 'School profile, bell timings, and settings synced across all portals.');
     } catch (err) {
       pushToast('error', err instanceof Error ? err.message : 'Unable to save school settings.');
     } finally {
@@ -3026,7 +3065,16 @@ export function PrincipalSchoolSettingsView({
           <CheckCircle2 className="w-5 h-5 text-teal-600 dark:text-teal-400" />
         </div>
 
-        <div className="grid sm:grid-cols-3 gap-4">
+        <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <div>
+            <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">Institution Name</label>
+            <input
+              type="text"
+              value={schoolNameInput}
+              onChange={(e) => setSchoolNameInput(e.target.value)}
+              className="w-full px-3 py-2 text-sm border border-slate-300 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 focus:outline-none focus:border-teal-600"
+            />
+          </div>
           <div>
             <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">Academic Year</label>
             <input

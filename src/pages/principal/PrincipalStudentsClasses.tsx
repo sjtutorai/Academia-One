@@ -36,6 +36,12 @@ import {
   upsertMemberAccessCode,
 } from '../../lib/schoolProvisioning';
 import {
+  propagateClassUpdate,
+  propagateRoomUpdate,
+  propagateStudentUpdate,
+  propagateSubjectUpdate,
+} from '../../lib/crossPortalSync';
+import {
   buildStudentFourCodePack,
   deriveClassSectionCode,
   formatMemberRoleCode,
@@ -550,10 +556,24 @@ export function PrincipalStudentsView({
             linkedProfileId: editing.id,
             classId: cls.id,
             section: cls.section,
+            status: form.status === 'active' || form.status === 'promoted' ? 'active' : 'inactive',
             createdBy: actor.uid,
           }).catch(() => undefined);
         }
-        pushToast('success', `Updated student ${form.name.trim()}.`);
+        await propagateStudentUpdate({
+          schoolId,
+          previousStudent: editing,
+          nextStudent: {
+            name: form.name.trim().slice(0, 120),
+            email: cleanStudentEmail,
+            classId: cls.id,
+            className: cls.name,
+            section: cls.section,
+            accessCode: finalCode,
+            status: form.status,
+          },
+        }).catch(() => undefined);
+        pushToast('success', `Updated student ${form.name.trim()} across all portals.`);
       } else {
         const id = generateId('stu');
         const cleanStudentEmail = form.email.trim().toLowerCase().slice(0, 160);
@@ -803,6 +823,19 @@ export function PrincipalStudentsView({
           createdBy: actor.uid,
         }).catch(() => undefined);
       }
+      await propagateStudentUpdate({
+        schoolId,
+        previousStudent: transferStudent,
+        nextStudent: {
+          name: transferStudent.name,
+          email: transferStudent.email || '',
+          classId: nextCls.id,
+          className: nextCls.name,
+          section: nextCls.section,
+          accessCode: transferStudent.accessCode || '',
+          status: transferType === 'promote' ? 'promoted' : 'active',
+        },
+      }).catch(() => undefined);
       await recordAuditLog({
         schoolId,
         actorUid: actor.uid,
@@ -2051,6 +2084,23 @@ export function PrincipalClassesSubjectsView({
             }).catch(() => undefined);
           }
         }
+        await propagateClassUpdate({
+          schoolId,
+          schoolCode,
+          previousClass: editingClass,
+          nextClass: {
+            name: className,
+            gradeLevel: normalizedGrade,
+            section: cleanSection,
+            code: cleanCode,
+            classTeacherId: teacher?.id || '',
+            classTeacherName: teacher?.name || '',
+            roomId: resolvedRoomId,
+            roomName: resolvedRoomName,
+          },
+          allClasses: classes,
+          allTeachers: teachers,
+        }).catch(() => undefined);
       } else {
         const dup = classes.find((c) => c.code.toUpperCase() === cleanCode && c.academicYear === academicYear);
         if (dup) {
@@ -2126,6 +2176,7 @@ export function PrincipalClassesSubjectsView({
         const subTeacher = teachers.find((t) => t.id === draft.teacherId);
 
         if (draft.id) {
+          const prevSub = subjects.find((s) => s.id === draft.id);
           await updateDoc(doc(db, 'subjects', draft.id), {
             name: subName,
             code: subCode,
@@ -2136,6 +2187,21 @@ export function PrincipalClassesSubjectsView({
           }).catch(() => undefined);
           if (subTeacher) {
             await syncTeacherForSubject(subTeacher.id, savedClassId, subName);
+          }
+          if (prevSub) {
+            await propagateSubjectUpdate({
+              schoolId,
+              previousSubject: prevSub,
+              nextSubject: {
+                name: subName,
+                classId: savedClassId,
+                className,
+                teacherId: subTeacher?.id || '',
+                teacherName: subTeacher?.name || '',
+              },
+              allSubjects: subjects,
+              allTeachers: teachers,
+            }).catch(() => undefined);
           }
         } else {
           const sectionsToCreate =
@@ -2253,7 +2319,20 @@ export function PrincipalClassesSubjectsView({
         if (teacher) {
           await syncTeacherForSubject(teacher.id, cls.id, cleanName);
         }
-        pushToast('success', `Updated subject ${cleanName}.`);
+        await propagateSubjectUpdate({
+          schoolId,
+          previousSubject: editingSubject,
+          nextSubject: {
+            name: cleanName,
+            classId: cls.id,
+            className: cls.name,
+            teacherId: teacher?.id || '',
+            teacherName: teacher?.name || '',
+          },
+          allSubjects: subjects,
+          allTeachers: teachers,
+        }).catch(() => undefined);
+        pushToast('success', `Updated subject ${cleanName} across all portals.`);
         setSubModal(false);
         setEditingSubject(null);
       } catch (err) {
@@ -2355,6 +2434,19 @@ export function PrincipalClassesSubjectsView({
       if (teacher) {
         await syncTeacherForSubject(teacher.id, sub.classId, sub.name);
       }
+      await propagateSubjectUpdate({
+        schoolId,
+        previousSubject: sub,
+        nextSubject: {
+          name: sub.name,
+          classId: sub.classId,
+          className: sub.className || classes.find((c) => c.id === sub.classId)?.name || '',
+          teacherId: teacher?.id || '',
+          teacherName: teacher?.name || '',
+        },
+        allSubjects: subjects,
+        allTeachers: teachers,
+      }).catch(() => undefined);
       pushToast(
         'success',
         teacher
@@ -2396,6 +2488,23 @@ export function PrincipalClassesSubjectsView({
           }).catch(() => undefined);
         }
       }
+      await propagateClassUpdate({
+        schoolId,
+        schoolCode,
+        previousClass: cls,
+        nextClass: {
+          name: cls.name,
+          gradeLevel: cls.gradeLevel,
+          section: cls.section,
+          code: cls.code,
+          classTeacherId: nextTeacher?.id || '',
+          classTeacherName: nextTeacher?.name || '',
+          roomId: cls.roomId || '',
+          roomName: cls.roomName || '',
+        },
+        allClasses: classes,
+        allTeachers: teachers,
+      }).catch(() => undefined);
       pushToast(
         'success',
         nextTeacher
@@ -2416,6 +2525,23 @@ export function PrincipalClassesSubjectsView({
         roomName: room?.name || '',
         updatedAt: serverTimestamp(),
       });
+      await propagateClassUpdate({
+        schoolId,
+        schoolCode,
+        previousClass: cls,
+        nextClass: {
+          name: cls.name,
+          gradeLevel: cls.gradeLevel,
+          section: cls.section,
+          code: cls.code,
+          classTeacherId: cls.classTeacherId || '',
+          classTeacherName: cls.classTeacherName || '',
+          roomId: room?.id || '',
+          roomName: room?.name || '',
+        },
+        allClasses: classes,
+        allTeachers: teachers,
+      }).catch(() => undefined);
       pushToast('success', room ? `Assigned ${room.name} to ${cls.name}.` : `Cleared room assignment for ${cls.name}.`);
     } catch (err) {
       pushToast('error', err instanceof Error ? err.message : 'Unable to update room.');
@@ -3638,17 +3764,13 @@ export function PrincipalRoomsView({
         ),
       ]);
 
-      // Keep scheduled exam roomName synced if the room was renamed
+      // Keep scheduled exam and timetable roomName synced if the room was renamed
       if (editingRoom && editingRoom.name !== cleanName) {
-        const linkedExams = examinations.filter((ex) => ex.roomId === roomId);
-        await Promise.all(
-          linkedExams.map((ex) =>
-            updateDoc(doc(db, 'examinations', ex.id), {
-              roomName: cleanName,
-              updatedAt: serverTimestamp(),
-            }).catch(() => undefined),
-          ),
-        );
+        await propagateRoomUpdate({
+          schoolId,
+          roomId,
+          nextRoomName: cleanName,
+        }).catch(() => undefined);
       }
 
       await recordAuditLog({
@@ -3687,6 +3809,12 @@ export function PrincipalRoomsView({
           }).catch(() => undefined),
         ),
       );
+      await propagateRoomUpdate({
+        schoolId,
+        roomId: deleteTarget.id,
+        nextRoomName: '',
+        deleted: true,
+      }).catch(() => undefined);
       await deleteDoc(doc(db, 'rooms', deleteTarget.id));
       await recordAuditLog({
         schoolId,

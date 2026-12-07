@@ -4,6 +4,7 @@ import { Lock, ShieldCheck, CheckCircle2, Mail, RefreshCw } from 'lucide-react';
 import { db, handleFirestoreError, OperationType } from '../../lib/firebase';
 import { ROLE_LABELS, ROLE_PERMISSION_MATRIX } from '../../lib/permissions';
 import { isValidPhoneDigits, sanitizePhoneDigits } from '../../lib/schoolCodes';
+import { propagateUserAccountUpdate } from '../../lib/crossPortalSync';
 import { useAuth } from '../../contexts/AuthContext';
 import { Button, StatusText, useToast } from '../ui/Primitives';
 import { MainHeadAdminSecurityCard } from '../main-head/MainHeadAdminSecurityCard';
@@ -38,6 +39,12 @@ export function ProfileSecurityView() {
   const [verifyCooldown, setVerifyCooldown] = useState(0);
 
   useEffect(() => {
+    if (!activeUser) return;
+    setDisplayName(activeUser.displayName || '');
+    setPhone(sanitizePhoneDigits(activeUser.phone || ''));
+  }, [activeUser?.uid, activeUser?.displayName, activeUser?.phone]);
+
+  useEffect(() => {
     if (verifyCooldown <= 0) return;
     const t = window.setInterval(() => setVerifyCooldown((c) => Math.max(0, c - 1)), 1000);
     return () => window.clearInterval(t);
@@ -62,13 +69,20 @@ export function ProfileSecurityView() {
     }
     setSavingProfile(true);
     try {
+      const cleanName = displayName.trim().slice(0, 120);
       await updateDoc(doc(db, 'users', activeUser.uid), {
-        displayName: displayName.trim().slice(0, 120),
+        displayName: cleanName,
         phone: cleanPhone,
         updatedAt: serverTimestamp(),
       });
+      await propagateUserAccountUpdate({
+        user: activeUser,
+        nextDisplayName: cleanName,
+        nextPhone: cleanPhone,
+        isAdminEdit: activeUser.role === 'principal' || activeUser.role === 'main_head',
+      }).catch(() => undefined);
       await refreshProfile();
-      pushToast('success', 'Profile updated.');
+      pushToast('success', 'Profile updated across all portals.');
     } catch (err) {
       handleFirestoreError(err, OperationType.UPDATE, `users/${activeUser.uid}`);
     } finally {

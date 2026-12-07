@@ -42,6 +42,7 @@ import {
 import { getSchoolAccessMode } from '../../lib/permissions';
 import { MOTION_EASE } from '../../lib/motion';
 import { recordAuditLog } from '../../lib/audit';
+import { propagateCoordinatorUpdate, propagateTeacherUpdate } from '../../lib/crossPortalSync';
 import { useAuth } from '../../contexts/AuthContext';
 import { useSchoolData } from '../../hooks/useSchoolData';
 import { DashboardShell, type NavItem } from '../../components/DashboardShell';
@@ -735,11 +736,16 @@ function PrincipalCoordinatorsView({
             email: editing.email,
             classId: form.assignedClassIds[0] || '',
             className: assignedClassesSummary,
-            status: 'active',
+            status: editing.status === 'active' ? 'active' : 'revoked',
             linkedUid: editing.uid,
             createdBy: actor.uid,
           }).catch(() => undefined);
         }
+        await propagateCoordinatorUpdate({
+          schoolId,
+          coordinator: editing,
+          nextDisplayName: form.displayName.trim(),
+        }).catch(() => undefined);
         await recordAuditLog({
           schoolId,
           actorUid: actor.uid,
@@ -896,6 +902,11 @@ function PrincipalCoordinatorsView({
                           onClick={async () => {
                             const nextStatus = c.status === 'active' ? 'inactive' : 'active';
                             await updateDoc(doc(db, 'users', c.uid), { status: nextStatus, updatedAt: serverTimestamp() });
+                            await propagateCoordinatorUpdate({
+                              schoolId,
+                              coordinator: c,
+                              nextStatus,
+                            }).catch(() => undefined);
                             pushToast('success', `Coordinator ${nextStatus}.`);
                           }}
                         >
@@ -1291,30 +1302,26 @@ function PrincipalTeachersView({
             updatedAt: serverTimestamp(),
           }).catch(() => undefined);
         }
-        if (editing.userId) {
-          const primaryCls =
-            classes.find((c) => c.id === form.classTeacherOfClassId) ||
-            classes.find((c) => finalAssignedClassIds.includes(c.id));
-          await updateDoc(doc(db, 'users', editing.userId), {
-            displayName: cleanName,
-            classId: primaryCls?.id || '',
-            section: primaryCls?.section || '',
-            assignedClassIds: finalAssignedClassIds,
-            assignedSubjectIds: combinedSelectedSubjectIds.slice(0, 50),
-            updatedAt: serverTimestamp(),
-          }).catch(() => undefined);
-        }
-        await upsertEmailDirectoryEntry({
-          email: form.email.trim().toLowerCase(),
+        await propagateTeacherUpdate({
           schoolId,
+          schoolCode,
           schoolName,
-          role: 'teacher',
-          displayName: cleanName,
-          linkedProfileId: editing.id,
-          assignedClassIds: finalAssignedClassIds,
-          createdBy: actor.uid,
+          actorUid: actor.uid,
+          previousTeacher: editing,
+          nextTeacher: {
+            name: cleanName,
+            email: form.email.trim().toLowerCase().slice(0, 160),
+            phone: form.phone.trim().slice(0, 32),
+            status: form.status,
+            accessCode: cleanAccess || immutableStaffId,
+            staffId: immutableStaffId,
+            assignedClassIds: finalAssignedClassIds,
+            assignedSubjectIds: combinedSelectedSubjectIds,
+            classTeacherOfClassId: form.classTeacherOfClassId,
+          },
+          classes,
         }).catch(() => undefined);
-        pushToast('success', `Updated ${cleanName}.`);
+        pushToast('success', `Updated ${cleanName} across all portals.`);
       } else {
         const id = generateId('tch');
         const cleanEmail = form.email.trim().toLowerCase();

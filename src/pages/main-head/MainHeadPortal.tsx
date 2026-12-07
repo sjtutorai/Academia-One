@@ -43,6 +43,7 @@ import {
   provisionAuthAccountSecondary,
 } from '../../lib/firebase';
 import { recordAuditLog } from '../../lib/audit';
+import { propagateSchoolUpdate, propagateUserAccountUpdate } from '../../lib/crossPortalSync';
 import {
   deriveSchoolPrefix,
   formatPrincipalCode,
@@ -601,6 +602,7 @@ function MainHeadSchoolsView({
           );
           if (matchingUser) {
             await updateDoc(doc(db, 'users', matchingUser.uid), {
+              displayName: nextPrincipalName.slice(0, 120),
               role: 'principal',
               schoolId: editingSchool.id,
               status: 'active',
@@ -614,6 +616,18 @@ function MainHeadSchoolsView({
           }
         }
 
+        await propagateSchoolUpdate({
+          schoolId: editingSchool.id,
+          previousSchool: editingSchool,
+          nextName: trimmedName.slice(0, 140),
+          nextCode: cleanCode.slice(0, 24),
+          nextStatus: form.status,
+          nextPrincipalUid: editingSchool.principalUid,
+          nextPrincipalName: nextPrincipalName.slice(0, 120),
+          nextPrincipalEmail: nextPrincipalEmail.slice(0, 160),
+          actorUid: actor.uid,
+        }).catch(() => undefined);
+
         await recordAuditLog({
           schoolId: editingSchool.id,
           actorUid: actor.uid,
@@ -624,7 +638,7 @@ function MainHeadSchoolsView({
           targetId: editingSchool.id,
           targetLabel: trimmedName,
         }).catch(() => undefined);
-        pushToast('success', `Updated ${trimmedName}.`);
+        pushToast('success', `Updated ${trimmedName} across all portals.`);
         setModalOpen(false);
       } else {
         const plan = {
@@ -773,6 +787,12 @@ function MainHeadSchoolsView({
           status: nextStatus,
           updatedAt: serverTimestamp(),
         });
+        await propagateSchoolUpdate({
+          schoolId: school.id,
+          previousSchool: school,
+          nextStatus,
+          actorUid: actor.uid,
+        }).catch(() => undefined);
         await recordAuditLog({
           schoolId: school.id,
           actorUid: actor.uid,
@@ -1533,6 +1553,8 @@ function MainHeadUsersView({
   const [passwordTarget, setPasswordTarget] = useState<PasswordChangeTarget | null>(null);
   const [deletingUser, setDeletingUser] = useState<PlatformUser | null>(null);
   const [deletingBusy, setDeletingBusy] = useState(false);
+  const [editDisplayName, setEditDisplayName] = useState('');
+  const [editPhone, setEditPhone] = useState('');
   const [editRole, setEditRole] = useState<UserRole>('student');
   const [editSchool, setEditSchool] = useState('unassigned');
   const [editStatus, setEditStatus] = useState<PlatformUser['status']>('active');
@@ -1593,6 +1615,8 @@ function MainHeadUsersView({
                       size="sm"
                       onClick={() => {
                         setEditing(u);
+                        setEditDisplayName(u.displayName || '');
+                        setEditPhone(sanitizePhoneDigits(u.phone || ''));
                         setEditRole(u.role);
                         setEditSchool(u.schoolId);
                         setEditStatus(u.status);
@@ -1644,6 +1668,27 @@ function MainHeadUsersView({
         {editing && (
           <div className="space-y-4">
             <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1">Full Name</label>
+              <input
+                type="text"
+                value={editDisplayName}
+                onChange={(e) => setEditDisplayName(e.target.value)}
+                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1">Phone Number</label>
+              <input
+                type="tel"
+                inputMode="numeric"
+                maxLength={15}
+                value={editPhone}
+                onChange={(e) => setEditPhone(sanitizePhoneDigits(e.target.value))}
+                placeholder="9876543210"
+                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
+              />
+            </div>
+            <div>
               <label className="block text-xs font-medium text-slate-700 mb-1">Role</label>
               <select
                 value={editRole}
@@ -1686,12 +1731,25 @@ function MainHeadUsersView({
               <Button
                 variant="primary"
                 onClick={async () => {
+                  const cleanName = (editDisplayName.trim() || editing.displayName).slice(0, 120);
+                  const cleanPhone = sanitizePhoneDigits(editPhone);
                   await updateDoc(doc(db, 'users', editing.uid), {
+                    displayName: cleanName,
+                    phone: cleanPhone,
                     role: editRole,
                     schoolId: editSchool,
                     status: editStatus,
                     updatedAt: serverTimestamp(),
                   });
+                  await propagateUserAccountUpdate({
+                    user: editing,
+                    nextDisplayName: cleanName,
+                    nextPhone: cleanPhone,
+                    nextRole: editRole,
+                    nextSchoolId: editSchool,
+                    nextStatus: editStatus,
+                    isAdminEdit: true,
+                  }).catch(() => undefined);
                   await recordAuditLog({
                     schoolId: editSchool,
                     actorUid: actor.uid,
@@ -1701,9 +1759,9 @@ function MainHeadUsersView({
                     targetType: 'user',
                     targetId: editing.uid,
                     targetLabel: editing.email,
-                    details: `Updated role=${editRole}, school=${editSchool}, status=${editStatus}`,
+                    details: `Updated name=${cleanName}, role=${editRole}, school=${editSchool}, status=${editStatus}`,
                   });
-                  pushToast('success', 'User access updated.');
+                  pushToast('success', 'User profile and access synced across all portals.');
                   setEditing(null);
                 }}
               >
