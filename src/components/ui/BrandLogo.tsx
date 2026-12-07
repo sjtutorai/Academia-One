@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 
-export const SJ_LOGO_URL = 'https://i.ibb.co/9k6JdTSB/Vibrant-Gradient-SJ-Logo.png';
+export const SJ_LOGO_URL = '/logo.png';
 
 interface BrandLogoProps {
   size?: 'xs' | 'sm' | 'md' | 'lg' | 'xl';

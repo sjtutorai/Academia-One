@@ -1,5 +1,6 @@
 import { doc, setDoc, updateDoc, serverTimestamp } from 'firebase/firestore';
 import { db, generateId, handleFirestoreError, OperationType } from './firebase';
+import { SJ_LOGO_URL } from '../components/ui/BrandLogo';
 import type { NotificationCategory, NotificationPreferences } from '../types/models';
 
 export const DEFAULT_NOTIFICATION_PREFS = (userId: string): NotificationPreferences => ({
@@ -55,7 +56,9 @@ export function triggerBrowserPushNotification(title: string, body: string): boo
   try {
     new window.Notification(title, {
       body,
-      tag: `academiaone-${Date.now()}`,
+      icon: SJ_LOGO_URL,
+      badge: SJ_LOGO_URL,
+      tag: `sj-academia-one-${Date.now()}`,
     });
     return true;
   } catch {

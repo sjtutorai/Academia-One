@@ -1,3 +1,6 @@
+import fs from 'node:fs/promises';
+import path from 'node:path';
+
 export const SJ_LOGO_SOURCE_URL = 'https://i.ibb.co/9k6JdTSB/Vibrant-Gradient-SJ-Logo.png';
 
 const CACHE_TTL_MS = 6 * 60 * 60 * 1000;
@@ -6,10 +9,33 @@ let cachedPng: Buffer | null = null;
 let cachedAt = 0;
 let pendingFetch: Promise<Buffer> | null = null;
 
+async function readLocalLogo(): Promise<Buffer | null> {
+  const candidates = [
+    path.resolve(process.cwd(), 'public', 'logo.png'),
+    path.resolve(process.cwd(), 'dist', 'logo.png'),
+  ];
+  for (const candidate of candidates) {
+    try {
+      const buf = await fs.readFile(candidate);
+      if (buf.length > 5000) return buf;
+    } catch {
+      // try next path
+    }
+  }
+  return null;
+}
+
 async function fetchSourcePng(): Promise<Buffer> {
   const now = Date.now();
   if (cachedPng && now - cachedAt < CACHE_TTL_MS) {
     return cachedPng;
+  }
+
+  const localBuf = await readLocalLogo();
+  if (localBuf) {
+    cachedPng = localBuf;
+    cachedAt = now;
+    return localBuf;
   }
 
   if (pendingFetch) {
@@ -28,8 +54,9 @@ async function fetchSourcePng(): Promise<Buffer> {
       }
       const arrayBuf = await response.arrayBuffer();
       const buffer = Buffer.from(arrayBuf);
-      if (buffer.length === 0) {
-        throw new Error('Upstream SJ logo returned an empty payload');
+      // Reject tiny error placeholders such as ImgBB's 1115-byte "service unavailable" PNG
+      if (buffer.length < 5000) {
+        throw new Error('Upstream SJ logo returned an error placeholder payload');
       }
       cachedPng = buffer;
       cachedAt = Date.now();

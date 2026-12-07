@@ -55,10 +55,6 @@
   ],
   "rewrites": [
     {
-      "source": "/logo.png",
-      "destination": "/api/favicon"
-    },
-    {
       "source": "/api/(.*)",
       "destination": "/api/$1"
     },
@@ -67,7 +63,7 @@
       "destination": "/googlee648bd7d4ad0dfeb.html"
     },
     {
-      "source": "/((?!assets/|favicon\\.ico|favicon\\.png|favicon-.*\\.png|icon-maskable-.*\\.png|pwa-.*\\.png|apple-touch-icon.*\\.png|logo\\.png|manifest\\.webmanifest|robots\\.txt|sitemap\\.xml|sw\\.js|googlee648bd7d4ad0dfeb\\.html).*)",
+      "source": "/((?!assets/|favicon\\.ico|favicon\\.png|favicon-.*\\.png|apple-touch-icon.*\\.png|logo\\.png|manifest\\.webmanifest|robots\\.txt|sitemap\\.xml|sw\\.js|googlee648bd7d4ad0dfeb\\.html).*)",
       "destination": "/index.html"
     }
   ]

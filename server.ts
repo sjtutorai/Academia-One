@@ -102,10 +102,10 @@ async function startServer() {
     next();
   });
 
-  // Same-origin brand logo proxy sourced from SJ_LOGO_SOURCE_URL (static favicons are served from /public)
-  app.get(['/api/favicon', '/logo.png'], async (req, res) => {
+  // Brand logo API endpoint backed by local /public/logo.png with ImgBB fallback
+  app.get('/api/favicon', async (req, res) => {
     try {
-      const isIco = req.path.endsWith('.ico') || req.query.format === 'ico';
+      const isIco = req.query.format === 'ico';
       const payload = await getSjFaviconPayload(isIco ? 'ico' : 'png');
       res.setHeader('Content-Type', payload.contentType);
       res.setHeader('Cache-Control', 'public, max-age=3600, must-revalidate');
