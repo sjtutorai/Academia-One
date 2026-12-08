@@ -1067,17 +1067,19 @@ export async function propagateUserAccountUpdate(params: {
 
   if (!schoolId || schoolId === 'platform' || schoolId === 'unassigned') return;
 
-  // 2. Principal -> sync schools/{schoolId}.principalName (and phone if Principal)
-  if (role === 'principal' && (nameChanged || phoneChanged)) {
-    const patch: Record<string, unknown> = {};
-    if (nameChanged) patch.principalName = cleanName;
-    if (Object.keys(patch).length > 0) {
+  // 2. Principal -> always ensure schools/{schoolId}.principalName matches cleanName (heals pre-existing drift)
+  if (role === 'principal' && cleanName) {
+    const schoolSnap = await getDoc(doc(db, 'schools', schoolId)).catch(() => null);
+    const currentSchoolPrincipalName = schoolSnap?.exists()
+      ? String((schoolSnap.data() as School).principalName || '').trim()
+      : '';
+    if (nameChanged || (schoolSnap?.exists() && currentSchoolPrincipalName !== cleanName)) {
       await updateDoc(doc(db, 'schools', schoolId), {
-        ...patch,
+        principalName: cleanName,
         updatedAt: serverTimestamp(),
       }).catch(() => undefined);
     }
-    if (nameChanged && user.email) {
+    if (user.email) {
       await updateDoc(doc(db, 'emailDirectory', emailToKey(user.email)), {
         displayName: cleanName,
         updatedAt: serverTimestamp(),
@@ -1086,7 +1088,7 @@ export async function propagateUserAccountUpdate(params: {
   }
 
   // 3. Teacher -> sync linked teachers/{id} (and cascade name to dependent docs where permitted)
-  if (role === 'teacher' && (nameChanged || phoneChanged || statusChanged)) {
+  if (role === 'teacher' && (cleanName || phoneChanged || statusChanged)) {
     const teachers = await fetchSchoolCollection<TeacherProfile>('teachers', schoolId);
     const matched = teachers.find(
       (t) =>
@@ -1094,9 +1096,11 @@ export async function propagateUserAccountUpdate(params: {
         (user.email && t.email.trim().toLowerCase() === user.email.trim().toLowerCase()),
     );
     if (matched) {
+      const targetNameDiffers = Boolean(cleanName) && matched.name.trim() !== cleanName;
+      const targetPhoneDiffers = (matched.phone || '').trim() !== cleanPhone;
       const patch: Record<string, unknown> = {};
-      if (nameChanged && matched.name !== cleanName) patch.name = cleanName;
-      if (phoneChanged && (matched.phone || '') !== cleanPhone) patch.phone = cleanPhone;
+      if (targetNameDiffers) patch.name = cleanName;
+      if (phoneChanged && targetPhoneDiffers) patch.phone = cleanPhone;
       if (statusChanged && isAdminEdit) {
         patch.status = status === 'active' ? 'active' : 'inactive';
       }
@@ -1107,7 +1111,7 @@ export async function propagateUserAccountUpdate(params: {
         }).catch(() => undefined);
       }
 
-      if (nameChanged) {
+      if (nameChanged || targetNameDiffers) {
         // Teacher itself can update homework, learningMaterials, teacherAttendance (own), announcements (staff);
         // Main Head / Principal can also update classes, subjects, timetablePeriods, memberAccessCodes.
         const tasks: Array<{ col: string; id: string; data: Record<string, unknown> }> = [];
@@ -1165,7 +1169,7 @@ export async function propagateUserAccountUpdate(params: {
   }
 
   // 4. Student -> sync linked students/{id} (and cascade name if admin edit)
-  if (role === 'student' && (nameChanged || statusChanged)) {
+  if (role === 'student' && (cleanName || statusChanged)) {
     let matched: (StudentProfile & { id: string }) | undefined;
     try {
       const snap = isAdminEdit
@@ -1189,8 +1193,9 @@ export async function propagateUserAccountUpdate(params: {
     }
 
     if (matched) {
+      const targetNameDiffers = Boolean(cleanName) && matched.name.trim() !== cleanName;
       const patch: Record<string, unknown> = {};
-      if (nameChanged && matched.name !== cleanName) patch.name = cleanName;
+      if (targetNameDiffers) patch.name = cleanName;
       if (statusChanged && isAdminEdit) {
         patch.status = status === 'active' ? 'active' : 'inactive';
       }
@@ -1200,7 +1205,7 @@ export async function propagateUserAccountUpdate(params: {
           updatedAt: serverTimestamp(),
         }).catch(() => undefined);
       }
-      if (nameChanged && isAdminEdit) {
+      if ((nameChanged || targetNameDiffers) && isAdminEdit) {
         await propagateStudentUpdate({
           schoolId,
           previousStudent: matched,

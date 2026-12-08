@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Routes, Route, Navigate, useNavigate } from 'react-router-dom';
 import { motion, useReducedMotion } from 'motion/react';
 import {
@@ -92,6 +92,8 @@ import type {
   SchoolCodeEntry,
   SchoolEnquiry,
   PlatformUser,
+  StudentProfile,
+  TeacherProfile,
   UserRole,
 } from '../../types/models';
 
@@ -113,11 +115,17 @@ export default function MainHeadPortal() {
   const [schoolCodes, setSchoolCodes] = useState<SchoolCodeEntry[]>([]);
   const [memberCodes, setMemberCodes] = useState<MemberAccessCode[]>([]);
   const [classes, setClasses] = useState<SchoolClass[]>([]);
+  const [teachers, setTeachers] = useState<TeacherProfile[]>([]);
+  const [students, setStudents] = useState<StudentProfile[]>([]);
+  const [teachersLoaded, setTeachersLoaded] = useState(false);
+  const [studentsLoaded, setStudentsLoaded] = useState(false);
+  const [usersLoaded, setUsersLoaded] = useState(false);
   const [applications, setApplications] = useState<SchoolApplication[]>([]);
   const [enquiries, setEnquiries] = useState<SchoolEnquiry[]>([]);
   const [users, setUsers] = useState<PlatformUser[]>([]);
   const [loading, setLoading] = useState(true);
   const [globalSearch, setGlobalSearch] = useState('');
+  const healedSchoolSignaturesRef = useRef<Map<string, string>>(new Map());
 
   useEffect(() => {
     let settled = 0;
@@ -125,9 +133,13 @@ export default function MainHeadPortal() {
       settled += 1;
       if (settled >= 3) setLoading(false);
     };
-    const u1 = onSnapshot(collection(db, 'schools'), (s) => { setSchools(s.docs.map((d) => d.data() as School)); done(); }, () => done());
+    const u1 = onSnapshot(collection(db, 'schools'), (s) => { setSchools(s.docs.map((d) => ({ ...(d.data() as School), id: d.id }))); done(); }, () => done());
     const u2 = onSnapshot(collection(db, 'schoolEnquiries'), (s) => { setEnquiries(s.docs.map((d) => d.data() as SchoolEnquiry)); done(); }, () => done());
-    const u3 = onSnapshot(collection(db, 'users'), (s) => { setUsers(s.docs.map((d) => d.data() as PlatformUser)); done(); }, () => done());
+    const u3 = onSnapshot(collection(db, 'users'), (s) => {
+      setUsers(s.docs.map((d) => ({ ...(d.data() as PlatformUser), uid: d.id })));
+      setUsersLoaded(true);
+      done();
+    }, () => done());
     const u4 = onSnapshot(collection(db, 'schoolApplications'), (s) => {
       setApplications(s.docs.map((d) => d.data() as SchoolApplication));
     }, () => undefined);
@@ -140,8 +152,107 @@ export default function MainHeadPortal() {
     const u7 = onSnapshot(collection(db, 'classes'), (s) => {
       setClasses(s.docs.map((d) => d.data() as SchoolClass));
     }, () => undefined);
-    return () => { u1(); u2(); u3(); u4(); u5(); u6(); u7(); };
+    const u8 = onSnapshot(collection(db, 'teachers'), (s) => {
+      setTeachers(s.docs.map((d) => ({ ...(d.data() as TeacherProfile), id: d.id })));
+      setTeachersLoaded(true);
+    }, () => undefined);
+    const u9 = onSnapshot(collection(db, 'students'), (s) => {
+      setStudents(s.docs.map((d) => ({ ...(d.data() as StudentProfile), id: d.id })));
+      setStudentsLoaded(true);
+    }, () => undefined);
+    return () => { u1(); u2(); u3(); u4(); u5(); u6(); u7(); u8(); u9(); };
   }, []);
+
+  // Derive live per-school population counts and live Principal identity from real collections
+  // so Main Head always mirrors Principal Portal & Account Profile with zero counter or name drift.
+  const liveSchools = useMemo(() => {
+    const teacherCounts = new Map<string, number>();
+    teachers.forEach((t) => {
+      if (!t.schoolId || (t.status && t.status !== 'active')) return;
+      teacherCounts.set(t.schoolId, (teacherCounts.get(t.schoolId) || 0) + 1);
+    });
+
+    const studentCounts = new Map<string, number>();
+    students.forEach((st) => {
+      if (!st.schoolId || (st.status && st.status !== 'active')) return;
+      studentCounts.set(st.schoolId, (studentCounts.get(st.schoolId) || 0) + 1);
+    });
+
+    const coordCounts = new Map<string, number>();
+    const principalByUid = new Map<string, PlatformUser>();
+    const principalBySchoolId = new Map<string, PlatformUser>();
+    const principalByEmail = new Map<string, PlatformUser>();
+
+    users.forEach((u) => {
+      if (u.role === 'coordinator' && u.schoolId && (!u.status || u.status === 'active')) {
+        coordCounts.set(u.schoolId, (coordCounts.get(u.schoolId) || 0) + 1);
+      }
+      if (u.role === 'principal') {
+        principalByUid.set(u.uid, u);
+        if (u.schoolId && !principalBySchoolId.has(u.schoolId)) {
+          principalBySchoolId.set(u.schoolId, u);
+        }
+        const emailLower = u.email?.trim().toLowerCase();
+        if (emailLower && !principalByEmail.has(emailLower)) {
+          principalByEmail.set(emailLower, u);
+        }
+      }
+    });
+
+    return schools.map((s) => {
+      const emailLower = s.principalEmail?.trim().toLowerCase() || '';
+      const matchedPrincipal =
+        (s.principalUid ? principalByUid.get(s.principalUid) : undefined) ||
+        principalBySchoolId.get(s.id) ||
+        (emailLower ? principalByEmail.get(emailLower) : undefined);
+
+      const livePrincipalName = matchedPrincipal?.displayName?.trim() || s.principalName;
+      const livePrincipalUid = matchedPrincipal?.uid || s.principalUid;
+      const liveTeacherCount = teachersLoaded ? (teacherCounts.get(s.id) || 0) : (s.teacherCount || 0);
+      const liveStudentCount = studentsLoaded ? (studentCounts.get(s.id) || 0) : (s.studentCount || 0);
+      const liveCoordinatorCount = usersLoaded ? (coordCounts.get(s.id) || 0) : (s.coordinatorCount || 0);
+
+      return {
+        ...s,
+        principalName: livePrincipalName,
+        principalUid: livePrincipalUid,
+        teacherCount: liveTeacherCount,
+        studentCount: liveStudentCount,
+        coordinatorCount: liveCoordinatorCount,
+      };
+    });
+  }, [schools, teachers, students, users, teachersLoaded, studentsLoaded, usersLoaded]);
+
+  // Quota-safe one-time background self-heal: persist reconciled counts & live principalName back to schools/{id}
+  useEffect(() => {
+    if (loading || !teachersLoaded || !studentsLoaded || !usersLoaded || activeUser?.role !== 'main_head') return;
+    liveSchools.forEach((live) => {
+      const raw = schools.find((s) => s.id === live.id);
+      if (!raw) return;
+
+      const patch: Record<string, unknown> = {};
+      if ((raw.teacherCount || 0) !== (live.teacherCount || 0)) patch.teacherCount = live.teacherCount || 0;
+      if ((raw.studentCount || 0) !== (live.studentCount || 0)) patch.studentCount = live.studentCount || 0;
+      if ((raw.coordinatorCount || 0) !== (live.coordinatorCount || 0)) patch.coordinatorCount = live.coordinatorCount || 0;
+      if (live.principalName && (raw.principalName || '').trim() !== live.principalName.trim()) {
+        patch.principalName = live.principalName.trim().slice(0, 120);
+      }
+      if (live.principalUid && raw.principalUid !== live.principalUid) {
+        patch.principalUid = live.principalUid;
+      }
+
+      if (Object.keys(patch).length === 0) return;
+
+      const sig = `${live.teacherCount}|${live.studentCount}|${live.coordinatorCount}|${live.principalName || ''}|${live.principalUid || ''}`;
+      if (healedSchoolSignaturesRef.current.get(live.id) === sig) return;
+      healedSchoolSignaturesRef.current.set(live.id, sig);
+
+      void updateDoc(doc(db, 'schools', live.id), {
+        ...patch,
+        updatedAt: serverTimestamp(),
+      }).catch(() => undefined);
+    });
+  }, [loading, teachersLoaded, studentsLoaded, usersLoaded, activeUser?.role, schools, liveSchools]);
 
   return (
     <DashboardShell
@@ -157,7 +268,7 @@ export default function MainHeadPortal() {
           path="dashboard"
           element={
             <MainHeadOverview
-              schools={schools}
+              schools={liveSchools}
               applications={applications}
               enquiries={enquiries}
               memberCodes={memberCodes}
@@ -180,10 +291,12 @@ export default function MainHeadPortal() {
           path="schools"
           element={
             <MainHeadSchoolsView
-              schools={schools}
+              schools={liveSchools}
               schoolCodes={schoolCodes}
               memberCodes={memberCodes}
               classes={classes}
+              teachers={teachers}
+              students={students}
               users={users}
               enquiries={enquiries}
               globalSearch={globalSearch}
@@ -196,23 +309,26 @@ export default function MainHeadPortal() {
           path="access-codes"
           element={
             <MainHeadAccessCodesDirectory
-              schools={schools}
+              schools={liveSchools}
               schoolCodes={schoolCodes}
               classes={classes}
               memberCodes={memberCodes}
+              teachers={teachers}
+              students={students}
+              users={users}
             />
           }
         />
         <Route
           path="analytics"
-          element={<MainHeadAnalyticsView schools={schools} />}
+          element={<MainHeadAnalyticsView schools={liveSchools} />}
         />
         <Route
           path="users"
           element={
             <MainHeadUsersView
               users={users}
-              schools={schools}
+              schools={liveSchools}
               globalSearch={globalSearch}
               loading={loading}
               actor={activeUser!}
@@ -251,8 +367,13 @@ function MainHeadOverview({
     const suspended = schools.filter((s) => s.status === 'suspended').length;
     const teachers = schools.reduce((acc, s) => acc + (s.teacherCount || 0), 0);
     const students = schools.reduce((acc, s) => acc + (s.studentCount || 0), 0);
-    return { active, suspended, teachers, students };
-  }, [schools]);
+    const coordinators = schools.reduce((acc, s) => acc + (s.coordinatorCount || 0), 0);
+    const liveMemberTotal = Math.max(
+      teachers + students + coordinators,
+      memberCodes.filter((m) => m.status !== 'revoked').length,
+    );
+    return { active, suspended, teachers, students, coordinators, liveMemberTotal };
+  }, [schools, memberCodes]);
 
   const chartData = schools.map((s) => ({
     name: s.code || s.name.slice(0, 10),
@@ -301,8 +422,8 @@ function MainHeadOverview({
           <h2 className="text-sm font-bold text-slate-900 dark:text-white mt-0.5">
             Register schools, inspect access codes, and manage active tenants
           </h2>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-            {schools.length} registered school{schools.length === 1 ? '' : 's'} · {memberCodes.length} issued member access code{memberCodes.length === 1 ? '' : 's'} across the platform.
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
+            {schools.length} registered school{schools.length === 1 ? '' : 's'} · {metrics.teachers} active teacher{metrics.teachers === 1 ? '' : 's'} · {metrics.students} active student{metrics.students === 1 ? '' : 's'} · {metrics.liveMemberTotal} member access code{metrics.liveMemberTotal === 1 ? '' : 's'} across the platform.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -402,6 +523,8 @@ function MainHeadSchoolsView({
   schoolCodes,
   memberCodes,
   classes,
+  teachers,
+  students,
   users,
   enquiries,
   globalSearch,
@@ -412,6 +535,8 @@ function MainHeadSchoolsView({
   schoolCodes: SchoolCodeEntry[];
   memberCodes: MemberAccessCode[];
   classes: SchoolClass[];
+  teachers: TeacherProfile[];
+  students: StudentProfile[];
   users: PlatformUser[];
   enquiries: SchoolEnquiry[];
   globalSearch: string;
@@ -428,6 +553,10 @@ function MainHeadSchoolsView({
   const [modalOpen, setModalOpen] = useState(false);
   const [editingSchool, setEditingSchool] = useState<School | null>(null);
   const [detailSchool, setDetailSchool] = useState<School | null>(null);
+  const activeDetailSchool = useMemo(
+    () => (detailSchool ? schools.find((s) => s.id === detailSchool.id) || detailSchool : null),
+    [detailSchool, schools],
+  );
   const [codesModalSchool, setCodesModalSchool] = useState<School | null>(null);
   const [passwordTarget, setPasswordTarget] = useState<PasswordChangeTarget | null>(null);
   const [confirmAction, setConfirmAction] = useState<{
@@ -958,8 +1087,8 @@ function MainHeadSchoolsView({
                       transition={{ duration: 0.22, delay: Math.min(idx, 8) * 0.025, ease: MOTION_EASE.out }}
                       className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition-colors"
                     >
-                      <td className="py-3 px-4">
-                        <div className="flex items-center gap-2 flex-wrap">
+                      <td className="py-3 px-4 align-middle whitespace-nowrap">
+                        <div className="flex items-center gap-2">
                           <p className="font-semibold text-slate-900">{s.name}</p>
                           <span
                             className={`px-1.5 py-0.5 rounded text-[10px] font-semibold uppercase tracking-wide ${
@@ -971,7 +1100,7 @@ function MainHeadSchoolsView({
                             {s.institutionCategory === 'institute' ? 'Institute' : 'School'}
                           </span>
                         </div>
-                        <div className="flex flex-wrap items-center gap-2 mt-0.5 text-xs">
+                        <div className="flex items-center gap-2 mt-0.5 text-xs">
                           <span className="font-mono font-bold text-[#0B1128]">Code: {s.code}</span>
                           {s.activationCode && (
                             <span className="font-mono text-blue-700">· Act: {s.activationCode}</span>
@@ -979,15 +1108,15 @@ function MainHeadSchoolsView({
                           <span className="text-slate-400">· AY {s.academicYear}</span>
                         </div>
                       </td>
-                      <td className="py-3 px-4">
+                      <td className="py-3 px-4 align-middle whitespace-nowrap">
                         <p className="text-xs font-medium text-slate-800">{s.principalName || 'Unassigned'}</p>
                         <p className="text-xs text-slate-500">{s.principalEmail || '—'}</p>
                       </td>
-                      <td className="py-3 px-4 text-right font-mono text-xs tabular-nums">{s.teacherCount || 0}</td>
-                      <td className="py-3 px-4 text-right font-mono text-xs tabular-nums">{s.studentCount || 0}</td>
-                      <td className="py-3 px-4"><StatusText status={s.status} /></td>
-                      <td className="py-3 px-4 text-right">
-                        <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
+                      <td className="py-3 px-4 align-middle text-right font-mono text-xs tabular-nums whitespace-nowrap">{s.teacherCount || 0}</td>
+                      <td className="py-3 px-4 align-middle text-right font-mono text-xs tabular-nums whitespace-nowrap">{s.studentCount || 0}</td>
+                      <td className="py-3 px-4 align-middle whitespace-nowrap"><StatusText status={s.status} /></td>
+                      <td className="py-3 px-4 align-middle text-right whitespace-nowrap">
+                        <div className="inline-flex items-center justify-end gap-1.5">
                           <Button
                             variant="secondary"
                             size="sm"
@@ -1278,50 +1407,50 @@ function MainHeadSchoolsView({
 
       {/* School Details Modal */}
       <Modal
-        open={Boolean(detailSchool)}
+        open={Boolean(activeDetailSchool)}
         onClose={() => setDetailSchool(null)}
-        title={detailSchool?.name || ''}
-        subtitle={detailSchool ? `Code: ${detailSchool.code} · Academic Year ${detailSchool.academicYear}` : ''}
+        title={activeDetailSchool?.name || ''}
+        subtitle={activeDetailSchool ? `Code: ${activeDetailSchool.code} · Academic Year ${activeDetailSchool.academicYear}` : ''}
         maxWidth="max-w-xl"
       >
-        {detailSchool && (
+        {activeDetailSchool && (
           <div className="space-y-5 text-sm">
             <div className="grid grid-cols-2 gap-3 text-xs">
               <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg">
                 <p className="text-slate-500">Status</p>
-                <div className="mt-1"><StatusText status={detailSchool.status} /></div>
+                <div className="mt-1"><StatusText status={activeDetailSchool.status} /></div>
               </div>
               <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg">
                 <p className="text-slate-500">Subscription Term</p>
                 <p className="font-medium text-slate-900 mt-1 tabular-nums">
-                  {detailSchool.subscriptionStart || '—'} to {detailSchool.subscriptionEnd || '—'}
+                  {activeDetailSchool.subscriptionStart || '—'} to {activeDetailSchool.subscriptionEnd || '—'}
                 </p>
               </div>
               <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg">
                 <p className="text-slate-500">Assigned Principal</p>
-                <p className="font-semibold text-slate-900 mt-1">{detailSchool.principalName || 'Unassigned'}</p>
-                <p className="text-slate-500">{detailSchool.principalEmail || '—'}</p>
+                <p className="font-semibold text-slate-900 mt-1">{activeDetailSchool.principalName || 'Unassigned'}</p>
+                <p className="text-slate-500">{activeDetailSchool.principalEmail || '—'}</p>
               </div>
               <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg">
                 <p className="text-slate-500">Population</p>
                 <p className="font-semibold text-slate-900 mt-1 tabular-nums">
-                  {detailSchool.teacherCount || 0} teachers · {detailSchool.studentCount || 0} students
+                  {activeDetailSchool.teacherCount || 0} teachers · {activeDetailSchool.studentCount || 0} students
                 </p>
               </div>
-              {detailSchool.activationCode && (
+              {activeDetailSchool.activationCode && (
                 <div className="col-span-2 p-3.5 bg-blue-50/70 border border-blue-200 rounded-lg flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <p className="text-[11px] font-semibold text-blue-800">
-                      Main Head Activation Code ({detailSchool.setupCompleted ? 'Setup Completed' : 'Awaiting School Activation & Setup'})
+                      Main Head Activation Code ({activeDetailSchool.setupCompleted ? 'Setup Completed' : 'Awaiting School Activation & Setup'})
                     </p>
                     <p className="font-mono text-sm font-bold text-[#0B1128] tracking-wider mt-0.5">
-                      {detailSchool.activationCode}
+                      {activeDetailSchool.activationCode}
                     </p>
                   </div>
                   <Button
                     variant="secondary"
                     size="sm"
-                    onClick={() => copyText('detail_activation', detailSchool.activationCode || '')}
+                    onClick={() => copyText('detail_activation', activeDetailSchool.activationCode || '')}
                   >
                     {copiedField === 'detail_activation' ? (
                       <Check className="w-3.5 h-3.5 text-emerald-600" />
@@ -1339,7 +1468,7 @@ function MainHeadSchoolsView({
                 variant="navy"
                 size="sm"
                 onClick={() => {
-                  const s = detailSchool;
+                  const s = activeDetailSchool;
                   setDetailSchool(null);
                   setCodesModalSchool(s);
                 }}
@@ -1351,7 +1480,7 @@ function MainHeadSchoolsView({
                 variant="primary"
                 size="sm"
                 onClick={() => {
-                  const s = detailSchool;
+                  const s = activeDetailSchool;
                   setDetailSchool(null);
                   setPasswordTarget({
                     kind: 'school',
@@ -1368,21 +1497,21 @@ function MainHeadSchoolsView({
                 <KeyRound className="w-3.5 h-3.5" />
                 Change School Password
               </Button>
-              <Button variant="secondary" size="sm" onClick={() => handleResetPrincipalAccess(detailSchool)}>
+              <Button variant="secondary" size="sm" onClick={() => handleResetPrincipalAccess(activeDetailSchool)}>
                 Send Reset Link
               </Button>
-              {detailSchool.status !== 'active' ? (
-                <Button variant="success" size="sm" onClick={() => setConfirmAction({ type: 'activate', school: detailSchool })}>
+              {activeDetailSchool.status !== 'active' ? (
+                <Button variant="success" size="sm" onClick={() => setConfirmAction({ type: 'activate', school: activeDetailSchool })}>
                   <PlayCircle className="w-3.5 h-3.5" />
                   Activate
                 </Button>
               ) : (
-                <Button variant="secondary" size="sm" onClick={() => setConfirmAction({ type: 'suspend', school: detailSchool })}>
+                <Button variant="secondary" size="sm" onClick={() => setConfirmAction({ type: 'suspend', school: activeDetailSchool })}>
                   <PauseCircle className="w-3.5 h-3.5" />
                   Suspend
                 </Button>
               )}
-              <Button variant="danger" size="sm" onClick={() => setConfirmAction({ type: 'delete', school: detailSchool })}>
+              <Button variant="danger" size="sm" onClick={() => setConfirmAction({ type: 'delete', school: activeDetailSchool })}>
                 <Trash2 className="w-3.5 h-3.5" />
                 Remove School
               </Button>
@@ -1392,7 +1521,7 @@ function MainHeadSchoolsView({
       </Modal>
 
       <SchoolCodesModal
-        school={codesModalSchool}
+        school={codesModalSchool ? schools.find((s) => s.id === codesModalSchool.id) || codesModalSchool : null}
         schoolCodeEntry={
           codesModalSchool
             ? schoolCodes.find((sc) => sc.schoolId === codesModalSchool.id || sc.code === codesModalSchool.code)
@@ -1400,6 +1529,9 @@ function MainHeadSchoolsView({
         }
         classes={classes}
         memberCodes={memberCodes}
+        teachers={teachers}
+        students={students}
+        users={users}
         onClose={() => setCodesModalSchool(null)}
       />
 

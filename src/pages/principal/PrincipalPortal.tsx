@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Routes, Route, Navigate, useNavigate } from 'react-router-dom';
 import { motion } from 'motion/react';
 import {
@@ -138,6 +138,63 @@ export default function PrincipalPortal() {
     open: false,
     tab: 'students',
   });
+  const lastReconciledSigRef = useRef('');
+
+  // Quota-safe self-heal: keep schools/{id} counters & principalName 100% synced with live campus data
+  useEffect(() => {
+    if (
+      isPreviewMode ||
+      !access.canWrite ||
+      data.loading ||
+      !activeSchool ||
+      !activeUser ||
+      activeUser.role !== 'principal' ||
+      activeUser.schoolId !== activeSchool.id
+    ) {
+      return;
+    }
+
+    const liveStudentCount = data.students.filter((s) => !s.status || s.status === 'active').length;
+    const liveTeacherCount = data.teachers.filter((t) => !t.status || t.status === 'active').length;
+    const liveCoordinatorCount = data.schoolUsers.filter(
+      (u) => u.role === 'coordinator' && (!u.status || u.status === 'active'),
+    ).length;
+    const livePrincipalName = activeUser.displayName?.trim() || activeSchool.principalName || '';
+
+    const patch: Record<string, unknown> = {};
+    if ((activeSchool.studentCount || 0) !== liveStudentCount) {
+      patch.studentCount = liveStudentCount;
+    }
+    if ((activeSchool.teacherCount || 0) !== liveTeacherCount) {
+      patch.teacherCount = liveTeacherCount;
+    }
+    if ((activeSchool.coordinatorCount || 0) !== liveCoordinatorCount) {
+      patch.coordinatorCount = liveCoordinatorCount;
+    }
+    if (livePrincipalName && (activeSchool.principalName || '').trim() !== livePrincipalName) {
+      patch.principalName = livePrincipalName.slice(0, 120);
+    }
+
+    if (Object.keys(patch).length === 0) return;
+
+    const sig = `${activeSchool.id}|${liveStudentCount}|${liveTeacherCount}|${liveCoordinatorCount}|${livePrincipalName}`;
+    if (lastReconciledSigRef.current === sig) return;
+    lastReconciledSigRef.current = sig;
+
+    void updateDoc(doc(db, 'schools', activeSchool.id), {
+      ...patch,
+      updatedAt: serverTimestamp(),
+    }).catch(() => undefined);
+  }, [
+    isPreviewMode,
+    access.canWrite,
+    data.loading,
+    data.students.length,
+    data.teachers.length,
+    data.schoolUsers,
+    activeSchool,
+    activeUser,
+  ]);
 
   const openExcelImport = (tab: ExcelImportKind = 'students') => {
     setExcelImportState({ open: true, tab });

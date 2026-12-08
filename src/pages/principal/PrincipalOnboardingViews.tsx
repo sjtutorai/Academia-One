@@ -23,6 +23,7 @@ import {
 import {
   collection,
   doc,
+  increment,
   onSnapshot,
   query,
   setDoc,
@@ -33,6 +34,7 @@ import {
 } from 'firebase/firestore';
 import { db, generateId, formatFirestoreDateTime } from '../../lib/firebase';
 import { emailToKey, upsertEmailDirectoryEntry, upsertMemberAccessCode } from '../../lib/schoolProvisioning';
+import { buildLiveSchoolMemberCodes } from '../../components/main-head/SchoolCodesModal';
 import { exportToCsv } from '../../lib/csv';
 import {
   SECTION_LETTERS,
@@ -458,9 +460,17 @@ export function PrincipalSetupWizardView({
         registeredCount += 1;
       }
 
-      // Register Teachers in teachers collection + emailDirectory
-      for (const t of teachers) {
+      // Register Teachers in teachers collection + emailDirectory + memberAccessCodes
+      const setupPrefix = (school.code || 'SCH').toUpperCase();
+      for (let i = 0; i < teachers.length; i++) {
+        const t = teachers[i];
         const tchId = generateId('tch');
+        const teacherCode = formatMemberRoleCode(
+          setupPrefix,
+          'teacher',
+          (school.teacherCount || 0) + i + 1,
+          Math.max(school.allocatedTeachers || 20, (school.teacherCount || 0) + teachers.length),
+        );
         const batch = writeBatch(db);
         const now = serverTimestamp();
         batch.set(doc(db, 'teachers', tchId), {
@@ -468,6 +478,7 @@ export function PrincipalSetupWizardView({
           schoolId: school.id,
           userId: '',
           staffId: `STF-${Math.floor(100 + Math.random() * 899)}`,
+          accessCode: teacherCode,
           name: t.name.slice(0, 120),
           email: t.email,
           phone: '',
@@ -481,6 +492,21 @@ export function PrincipalSetupWizardView({
           createdAt: now,
           updatedAt: now,
         });
+        batch.set(doc(db, 'memberAccessCodes', teacherCode), {
+          id: teacherCode,
+          code: teacherCode,
+          schoolId: school.id,
+          schoolCode: setupPrefix,
+          schoolName: school.name,
+          role: 'teacher',
+          memberName: t.name.slice(0, 120),
+          email: t.email,
+          linkedProfileId: tchId,
+          status: 'active',
+          createdBy: actor.uid,
+          createdAt: now,
+          updatedAt: now,
+        });
         const key = emailToKey(t.email);
         batch.set(doc(db, 'emailDirectory', key), {
           emailKey: key,
@@ -489,6 +515,7 @@ export function PrincipalSetupWizardView({
           schoolName: school.name,
           role: 'teacher',
           displayName: t.name.slice(0, 120),
+          accessCode: teacherCode,
           linkedProfileId: tchId,
           classId: '',
           section: '',
@@ -502,10 +529,16 @@ export function PrincipalSetupWizardView({
         registeredCount += 1;
       }
 
-      // Register Students in students collection + emailDirectory
+      // Register Students in students collection + emailDirectory + memberAccessCodes
       for (let i = 0; i < students.length; i++) {
         const s = students[i];
         const stuId = generateId('stu');
+        const studentCode = formatMemberRoleCode(
+          setupPrefix,
+          'student',
+          (school.studentCount || 0) + i + 1,
+          Math.max(school.allocatedStudents || 100, (school.studentCount || 0) + students.length),
+        );
         const batch = writeBatch(db);
         const now = serverTimestamp();
         batch.set(doc(db, 'students', stuId), {
@@ -514,6 +547,7 @@ export function PrincipalSetupWizardView({
           userId: '',
           admissionNumber: `${school.code}-${new Date().getFullYear()}-${Math.floor(100 + Math.random() * 899)}`,
           rollNumber: String(i + 1).padStart(2, '0'),
+          accessCode: studentCode,
           name: s.name.slice(0, 120),
           email: s.email,
           classId: targetCls?.id || '',
@@ -535,6 +569,25 @@ export function PrincipalSetupWizardView({
           createdAt: now,
           updatedAt: now,
         });
+        batch.set(doc(db, 'memberAccessCodes', studentCode), {
+          id: studentCode,
+          code: studentCode,
+          schoolId: school.id,
+          schoolCode: setupPrefix,
+          schoolName: school.name,
+          role: 'student',
+          memberName: s.name.slice(0, 120),
+          email: s.email,
+          linkedProfileId: stuId,
+          classId: targetCls?.id || '',
+          classCode: targetCls?.code || '',
+          className: targetCls?.name || '',
+          rollNumber: String(i + 1).padStart(2, '0'),
+          status: 'active',
+          createdBy: actor.uid,
+          createdAt: now,
+          updatedAt: now,
+        });
         const key = emailToKey(s.email);
         batch.set(doc(db, 'emailDirectory', key), {
           emailKey: key,
@@ -543,6 +596,7 @@ export function PrincipalSetupWizardView({
           schoolName: school.name,
           role: 'student',
           displayName: s.name.slice(0, 120),
+          accessCode: studentCode,
           linkedProfileId: stuId,
           classId: targetCls?.id || '',
           section: targetCls?.section || '',
@@ -1322,6 +1376,16 @@ export function PrincipalJoinRequestsView({
         updatedAt: now,
       });
 
+      const schoolCounterPatch: Record<string, unknown> = { updatedAt: now };
+      if (approvingReq.requestedRole === 'student') {
+        schoolCounterPatch.studentCount = increment(1);
+      } else if (approvingReq.requestedRole === 'teacher') {
+        schoolCounterPatch.teacherCount = increment(1);
+      } else if (approvingReq.requestedRole === 'coordinator') {
+        schoolCounterPatch.coordinatorCount = increment(1);
+      }
+      batch.update(doc(db, 'schools', school.id), schoolCounterPatch);
+
       await batch.commit();
 
       if (approvingReq.requestedRole === 'teacher' && selectedSubjectIds.length > 0 && linkedProfileId) {
@@ -1334,14 +1398,43 @@ export function PrincipalJoinRequestsView({
         }
       }
 
-      // Mark named memberAccessCode as claimed if one exists
-      if (issuedCode) {
-        await updateDoc(doc(db, 'memberAccessCodes', issuedCode), {
-          status: 'claimed',
+      // Upsert named memberAccessCode so approved member always appears in live Access Code directories
+      const effectiveIssuedCode =
+        issuedCode ||
+        formatMemberRoleCode(
+          (school.code || 'SCH').toUpperCase(),
+          approvingReq.requestedRole,
+          approvingReq.requestedRole === 'student'
+            ? (school.studentCount || 0) + 1
+            : approvingReq.requestedRole === 'teacher'
+              ? (school.teacherCount || 0) + 1
+              : (school.coordinatorCount || 0) + 1,
+          approvingReq.requestedRole === 'student'
+            ? Math.max(school.allocatedStudents || 100, (school.studentCount || 0) + 1)
+            : approvingReq.requestedRole === 'teacher'
+              ? Math.max(school.allocatedTeachers || 20, (school.teacherCount || 0) + 1)
+              : Math.max(school.allocatedCoordinators || 6, (school.coordinatorCount || 0) + 1),
+        );
+      if (effectiveIssuedCode) {
+        const clsObj = finalClassId ? classes.find((c) => c.id === finalClassId) : undefined;
+        await upsertMemberAccessCode({
+          code: effectiveIssuedCode,
+          schoolId: school.id,
+          schoolCode: (school.code || 'SCH').toUpperCase(),
+          schoolName: school.name,
+          role: approvingReq.requestedRole,
+          memberName: approvingReq.applicantName.slice(0, 120),
+          email: approvingReq.applicantEmail.toLowerCase(),
           linkedUid: approvingReq.applicantUid,
           linkedProfileId,
-          email: approvingReq.applicantEmail.toLowerCase(),
-          updatedAt: serverTimestamp(),
+          classId: clsObj?.id || finalClassId,
+          classCode: clsObj?.code || '',
+          className: clsObj?.name || '',
+          teacherCode: approvingReq.teacherCode || '',
+          teacherName: clsObj?.classTeacherName || '',
+          rollNumber: approvingReq.requestedRole === 'student' ? rollNo.trim().slice(0, 24) : '',
+          status: 'claimed',
+          createdBy: actor.uid,
         }).catch(() => undefined);
       }
 
@@ -2293,30 +2386,46 @@ export function PrincipalAccessCodesView({
 
       {/* Top Role Code Summary Strip */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <StatCard label="Principal Login Code" value={formatPrincipalCode(prefix)} tone="teal" subtext={`Prefix: ${prefix}`} />
         <StatCard
-          label={`Coordinator Codes (${coordCount})`}
+          label="Principal Login Code"
+          value={formatPrincipalCode(prefix)}
+          tone="teal"
+          subtext={school.principalName ? `${school.principalName} · Prefix ${prefix}` : `Prefix: ${prefix}`}
+        />
+        <StatCard
+          label={`Coordinator Codes (${coordinators.filter((c) => !c.status || c.status === 'active').length} active / ${coordCount})`}
           value={formatRoleCodeRange(prefix, 'coordinator', coordCount)}
           subtext="Auto-identifies school & scope"
         />
         <StatCard
-          label={`Teacher Codes (${teacherCount})`}
+          label={`Teacher Codes (${teachers.filter((t) => !t.status || t.status === 'active').length} active / ${teacherCount})`}
           value={formatRoleCodeRange(prefix, 'teacher', teacherCount)}
           subtext="Faculty join identification"
         />
         <StatCard
-          label={`Student Codes (${studentCount})`}
+          label={`Student Codes (${students.filter((s) => !s.status || s.status === 'active').length} active / ${studentCount})`}
           value={formatRoleCodeRange(prefix, 'student', studentCount)}
           subtext={`Mapped across ${classSlots.length} class-sections`}
         />
       </div>
 
       {/* Named Member Access Codes Directory (Mapped to Real Coordinator, Teacher & Student Names) */}
+      {(() => {
+        const liveNamedCodes = buildLiveSchoolMemberCodes({
+          school,
+          schoolCodeEntry: codeDoc || undefined,
+          classes,
+          memberCodes: namedCodes,
+          teachers,
+          students,
+          users: coordinators,
+        }).rows;
+        return (
       <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
         <div className="p-5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
           <div>
             <h3 className="text-sm font-bold font-display text-slate-900">
-              Named Member Access Codes ({namedCodes.length})
+              Named Member Access Codes ({liveNamedCodes.length})
             </h3>
             <p className="text-xs text-slate-500 mt-0.5">
               Personalized codes starting with <span className="font-mono font-bold text-slate-900">{prefix}</span>{' '}
@@ -2324,7 +2433,7 @@ export function PrincipalAccessCodesView({
             </p>
           </div>
           <div className="flex items-center gap-2">
-            {namedCodes.length > 0 && (
+            {liveNamedCodes.length > 0 && (
               <Button
                 variant="secondary"
                 size="sm"
@@ -2332,7 +2441,7 @@ export function PrincipalAccessCodesView({
                   exportToCsv(
                     `${prefix}_named_member_codes.csv`,
                     ['Code', 'Role', 'Member Name', 'School Code', 'Class Code', 'Teacher Code', 'Status'],
-                    namedCodes.map((m) => [
+                    liveNamedCodes.map((m) => [
                       m.code,
                       m.role,
                       m.memberName,
@@ -2342,7 +2451,7 @@ export function PrincipalAccessCodesView({
                       m.status,
                     ]),
                   );
-                  pushToast('success', `Exported ${namedCodes.length} named member codes.`);
+                  pushToast('success', `Exported ${liveNamedCodes.length} named member codes.`);
                 }}
               >
                 <Download className="w-3.5 h-3.5" /> Export Named CSV
@@ -2368,7 +2477,7 @@ export function PrincipalAccessCodesView({
             </Button>
           </div>
         </div>
-        {namedCodes.length === 0 ? (
+        {liveNamedCodes.length === 0 ? (
           <div className="p-6 text-xs text-slate-500">
             No named member access codes issued yet. Add Coordinators, Teachers, or Students — or click &ldquo;Issue Named Code&rdquo; above — to generate personalized codes like <span className="font-mono font-semibold text-slate-800">{prefix}C01</span>.
           </div>
@@ -2386,8 +2495,8 @@ export function PrincipalAccessCodesView({
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {namedCodes.map((m) => (
-                  <tr key={m.code} className="hover:bg-slate-50/70">
+                {liveNamedCodes.map((m) => (
+                  <tr key={`${m.role}_${m.code}`} className="hover:bg-slate-50/70">
                     <td className="py-2.5 px-4 font-mono text-xs font-bold text-[#0B1128] tabular-nums">{m.code}</td>
                     <td className="py-2.5 px-4">
                       <p className="text-xs font-semibold text-slate-900">{m.memberName}</p>
@@ -2466,6 +2575,8 @@ export function PrincipalAccessCodesView({
           </div>
         )}
       </div>
+        );
+      })()}
 
       {/* Allocation Update Form */}
       <form
