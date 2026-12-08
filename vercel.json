@@ -18,7 +18,7 @@
       ]
     },
     {
-      "source": "/favicon.ico",
+      "source": "/(.*).ico",
       "headers": [
         { "key": "Content-Type", "value": "image/x-icon" },
         { "key": "Cache-Control", "value": "public, max-age=3600, must-revalidate" }
@@ -63,7 +63,7 @@
       "destination": "/googlee648bd7d4ad0dfeb.html"
     },
     {
-      "source": "/((?!assets/|favicon\\.ico|favicon\\.png|favicon-.*\\.png|apple-touch-icon.*\\.png|logo\\.png|manifest\\.webmanifest|robots\\.txt|sitemap\\.xml|sw\\.js|googlee648bd7d4ad0dfeb\\.html).*)",
+      "source": "/((?!assets/|favicon\\.ico|favicon\\.png|favicon-.*\\.png|sj-favicon\\.ico|sj-favicon-.*\\.png|sj-apple-touch-icon\\.png|apple-touch-icon.*\\.png|mstile-.*\\.png|logo\\.png|manifest\\.webmanifest|robots\\.txt|sitemap\\.xml|sw\\.js|googlee648bd7d4ad0dfeb\\.html).*)",
       "destination": "/index.html"
     }
   ]

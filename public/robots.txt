@@ -7,4 +7,7 @@ Allow: /
 User-agent: Googlebot-Image
 Allow: /
 
+User-agent: Google-Favicon
+Allow: /
+
 Sitemap: https://sjacademiaone.vercel.app/sitemap.xml

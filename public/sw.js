@@ -1,4 +1,4 @@
-const CACHE_NAME = 'sj-academia-one-shell-v11';
+const CACHE_NAME = 'sj-academia-one-shell-v12';
 const STATIC_ASSETS = [
   '/',
   '/logo.png',
@@ -37,7 +37,7 @@ self.addEventListener('fetch', (event) => {
   if (url.pathname.startsWith('/api/')) return;
   if (/^\/google[a-z0-9]+\.html$/i.test(url.pathname)) return;
   // Never serve favicons from stale SW cache
-  if (/^\/(favicon|apple-touch-icon|icon-maskable)/i.test(url.pathname)) return;
+  if (/^\/(favicon|sj-favicon|sj-apple-touch-icon|apple-touch-icon|mstile|icon-maskable)/i.test(url.pathname)) return;
 
   // Never intercept Vite dev server modules or unbundled source files (/src/*, /@vite/*, .ts/.tsx)
   if (
