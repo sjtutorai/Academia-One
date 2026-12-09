@@ -1,5 +1,5 @@
-import { doc, getDoc, setDoc, updateDoc, serverTimestamp } from 'firebase/firestore';
-import { db } from './firebase';
+import { doc, getDoc, getDocFromServer, setDoc, updateDoc, serverTimestamp } from 'firebase/firestore';
+import { auth, db } from './firebase';
 import { recordAuditLog } from './audit';
 
 export interface AdminSecurityRecord {
@@ -41,7 +41,7 @@ export async function hashAdminPasscode(passcode: string, salt: string): Promise
     const digest = await crypto.subtle.digest('SHA-256', encoded);
     return bytesToHex(new Uint8Array(digest));
   }
-  // Deterministic fallback when SubtleCrypto is unavailable
+  // Deterministic unsigned 32-char hex fallback when SubtleCrypto is unavailable
   let h1 = 0x811c9dc5;
   let h2 = 0x9e3779b9;
   for (let i = 0; i < input.length; i++) {
@@ -49,7 +49,7 @@ export async function hashAdminPasscode(passcode: string, salt: string): Promise
     h1 = Math.imul(h1 ^ ch, 16777619);
     h2 = Math.imul(h2 ^ (ch + i), 2246822519);
   }
-  return `${(h1 >>> 0).toString(16).padStart(8, '0')}${(h2 >>> 0).toString(16).padStart(8, '0')}${(h1 ^ h2 >>> 0).toString(16).padStart(8, '0')}${(Math.imul(h1, h2) >>> 0).toString(16).padStart(8, '0')}`;
+  return `${(h1 >>> 0).toString(16).padStart(8, '0')}${(h2 >>> 0).toString(16).padStart(8, '0')}${((h1 ^ h2) >>> 0).toString(16).padStart(8, '0')}${(Math.imul(h1, h2) >>> 0).toString(16).padStart(8, '0')}`;
 }
 
 function constantTimeEqual(a: string, b: string): boolean {
@@ -101,10 +101,40 @@ export function clearAllMainHeadSessionUnlocks(): void {
   }
 }
 
+/**
+ * Reads `adminSecurity/main_head` directly from the Firestore server (with a
+ * single forced Auth ID token refresh retry on transient permission errors)
+ * so an existing 1-Step Verification password is never misdetected as missing.
+ */
 export async function fetchAdminSecurityConfig(): Promise<AdminSecurityRecord | null> {
-  const snap = await getDoc(doc(db, 'adminSecurity', ADMIN_SECURITY_DOC_ID));
-  if (!snap.exists()) return null;
-  return snap.data() as AdminSecurityRecord;
+  const ref = doc(db, 'adminSecurity', ADMIN_SECURITY_DOC_ID);
+  const readFromServerOrDefault = async () => {
+    try {
+      return await getDocFromServer(ref);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (/offline|unavailable|failed to get document because the client is offline/i.test(msg)) {
+        return await getDoc(ref);
+      }
+      throw err;
+    }
+  };
+
+  try {
+    const snap = await readFromServerOrDefault();
+    if (!snap.exists()) return null;
+    return snap.data() as AdminSecurityRecord;
+  } catch (firstErr) {
+    const code = (firstErr as { code?: string })?.code || '';
+    const msg = firstErr instanceof Error ? firstErr.message : String(firstErr);
+    if ((code === 'permission-denied' || /permission/i.test(msg)) && auth.currentUser) {
+      await auth.currentUser.getIdToken(true).catch(() => undefined);
+      const retrySnap = await readFromServerOrDefault();
+      if (!retrySnap.exists()) return null;
+      return retrySnap.data() as AdminSecurityRecord;
+    }
+    throw firstErr;
+  }
 }
 
 export async function verifyAdminPasscode(passcode: string, record: AdminSecurityRecord): Promise<boolean> {
@@ -113,12 +143,34 @@ export async function verifyAdminPasscode(passcode: string, record: AdminSecurit
   return constantTimeEqual(computed, record.passcodeHash);
 }
 
+export class AdminSecurityAlreadyExistsError extends Error {
+  public readonly existingRecord: AdminSecurityRecord;
+  constructor(existingRecord: AdminSecurityRecord) {
+    super('An existing Main Head 1-Step Verification password was found. Please enter it to unlock.');
+    this.name = 'AdminSecurityAlreadyExistsError';
+    this.existingRecord = existingRecord;
+  }
+}
+
 export async function createAdminVerificationPasscode(params: {
   passcode: string;
   uid: string;
   email: string;
   actorName: string;
 }): Promise<AdminSecurityRecord> {
+  if (auth.currentUser) {
+    await auth.currentUser.getIdToken(true).catch(() => undefined);
+  }
+  const effectiveUid = auth.currentUser?.uid || params.uid;
+  const effectiveEmail = (auth.currentUser?.email || params.email || '').trim().toLowerCase().slice(0, 160);
+  const ref = doc(db, 'adminSecurity', ADMIN_SECURITY_DOC_ID);
+
+  // Guard: if adminSecurity/main_head already exists on the server, never try to overwrite createdAt
+  const existingCheck = await getDocFromServer(ref).catch(() => null);
+  if (existingCheck && existingCheck.exists()) {
+    throw new AdminSecurityAlreadyExistsError(existingCheck.data() as AdminSecurityRecord);
+  }
+
   const salt = generateCryptoSalt(16);
   const hash = await hashAdminPasscode(params.passcode, salt);
   const now = serverTimestamp();
@@ -128,27 +180,41 @@ export async function createAdminVerificationPasscode(params: {
     passcodeHash: hash,
     passcodeSalt: salt,
     algorithm: 'SHA-256-v1' as const,
-    updatedByUid: params.uid,
-    updatedByEmail: params.email.trim().toLowerCase().slice(0, 160),
+    updatedByUid: effectiveUid,
+    updatedByEmail: effectiveEmail,
     createdAt: now,
     updatedAt: now,
   };
 
-  await setDoc(doc(db, 'adminSecurity', ADMIN_SECURITY_DOC_ID), payload);
+  try {
+    await setDoc(ref, payload);
+  } catch (err) {
+    // Re-check once in case the document already existed or token just refreshed
+    if (auth.currentUser) {
+      await auth.currentUser.getIdToken(true).catch(() => undefined);
+      const afterSnap = await getDocFromServer(ref).catch(() => null);
+      if (afterSnap && afterSnap.exists()) {
+        throw new AdminSecurityAlreadyExistsError(afterSnap.data() as AdminSecurityRecord);
+      }
+      await setDoc(ref, payload);
+    } else {
+      throw err;
+    }
+  }
 
   await recordAuditLog({
     schoolId: 'platform',
-    actorUid: params.uid,
+    actorUid: effectiveUid,
     actorName: params.actorName,
     actorRole: 'main_head',
     action: 'SETUP_ADMIN_VERIFICATION_PASSWORD',
     targetType: 'admin_security',
     targetId: ADMIN_SECURITY_DOC_ID,
-    targetLabel: params.email,
+    targetLabel: effectiveEmail,
     details: 'Configured Main Head 1-Step Verification password (salted SHA-256).',
   }).catch(() => undefined);
 
-  markMainHeadSessionUnlocked(params.uid, hash);
+  markMainHeadSessionUnlocked(effectiveUid, hash);
 
   return {
     ...payload,
@@ -180,6 +246,12 @@ export async function changeAdminVerificationPasscode(params: {
     return { ok: false, error: 'Current 1-Step Verification password is incorrect.' };
   }
 
+  if (auth.currentUser) {
+    await auth.currentUser.getIdToken(true).catch(() => undefined);
+  }
+  const effectiveUid = auth.currentUser?.uid || params.uid;
+  const effectiveEmail = (auth.currentUser?.email || params.email || '').trim().toLowerCase().slice(0, 160);
+
   const salt = generateCryptoSalt(16);
   const hash = await hashAdminPasscode(params.newPasscode, salt);
   const now = serverTimestamp();
@@ -188,24 +260,24 @@ export async function changeAdminVerificationPasscode(params: {
     passcodeHash: hash,
     passcodeSalt: salt,
     algorithm: 'SHA-256-v1',
-    updatedByUid: params.uid,
-    updatedByEmail: params.email.trim().toLowerCase().slice(0, 160),
+    updatedByUid: effectiveUid,
+    updatedByEmail: effectiveEmail,
     updatedAt: now,
   });
 
   await recordAuditLog({
     schoolId: 'platform',
-    actorUid: params.uid,
+    actorUid: effectiveUid,
     actorName: params.actorName,
     actorRole: 'main_head',
     action: 'CHANGE_ADMIN_VERIFICATION_PASSWORD',
     targetType: 'admin_security',
     targetId: ADMIN_SECURITY_DOC_ID,
-    targetLabel: params.email,
+    targetLabel: effectiveEmail,
     details: 'Rotated Main Head 1-Step Verification password from Admin Security settings.',
   }).catch(() => undefined);
 
-  markMainHeadSessionUnlocked(params.uid, hash);
+  markMainHeadSessionUnlocked(effectiveUid, hash);
 
   return {
     ok: true,
@@ -213,8 +285,8 @@ export async function changeAdminVerificationPasscode(params: {
       ...existing,
       passcodeHash: hash,
       passcodeSalt: salt,
-      updatedByUid: params.uid,
-      updatedByEmail: params.email.trim().toLowerCase().slice(0, 160),
+      updatedByUid: effectiveUid,
+      updatedByEmail: effectiveEmail,
       updatedAt: new Date().toISOString(),
     },
   };

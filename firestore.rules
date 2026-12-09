@@ -35,7 +35,8 @@ service cloud.firestore {
     function isBootstrappedMainHead() {
       return isSignedIn()
         && ('email' in request.auth.token)
-        && request.auth.token.email == 'sjtutorai@gmail.com'
+        && request.auth.token.email is string
+        && request.auth.token.email.lower() == 'sjtutorai@gmail.com'
         && ('email_verified' in request.auth.token)
         && request.auth.token.email_verified == true;
     }

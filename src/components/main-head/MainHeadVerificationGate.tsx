@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ShieldCheck, Lock, Eye, EyeOff, LogOut, KeyRound, AlertCircle } from 'lucide-react';
+import { ShieldCheck, Lock, Eye, EyeOff, LogOut, KeyRound, AlertCircle, RefreshCw } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 import {
+  AdminSecurityAlreadyExistsError,
   createAdminVerificationPasscode,
   fetchAdminSecurityConfig,
   isMainHeadSessionUnlocked,
@@ -17,7 +18,7 @@ const MAX_ATTEMPTS = 5;
 const COOLDOWN_SECONDS = 30;
 
 export function MainHeadVerificationGate({ children }: { children: React.ReactNode }) {
-  const { activeUser, realProfile, firebaseUser, isPreviewMode, logout } = useAuth();
+  const { activeUser, realProfile, firebaseUser, emailVerified, isPreviewMode, signInGoogle, logout } = useAuth();
   const navigate = useNavigate();
   const { pushToast } = useToast();
 
@@ -135,7 +136,21 @@ export function MainHeadVerificationGate({ children }: { children: React.ReactNo
       setConfirmPasscode('');
       pushToast('success', '1-Step Verification password created. You can update it anytime in Profile & Security.');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to save verification password.');
+      if (err instanceof AdminSecurityAlreadyExistsError) {
+        setConfig(err.existingRecord);
+        setConfirmPasscode('');
+        setError('');
+        pushToast('info', 'Your existing 1-Step Verification password was loaded. Enter it to unlock.');
+      } else {
+        const msg = err instanceof Error ? err.message : 'Unable to save verification password.';
+        if (/permission/i.test(msg) && firebaseUser && !emailVerified) {
+          setError(
+            'Your Main Head account needs a verified Google sign-in token to access Firestore security settings. Click "Verify with Google" below.',
+          );
+        } else {
+          setError(msg);
+        }
+      }
     } finally {
       setSubmitting(false);
     }
@@ -215,14 +230,41 @@ export function MainHeadVerificationGate({ children }: { children: React.ReactNo
               </p>
             </div>
 
-            {/* Signed-in Google Account Strip */}
+            {/* Signed-in Account Strip */}
             <div className="px-3.5 py-2.5 rounded-lg bg-slate-50 border border-slate-200 flex items-center justify-between gap-2 text-xs">
               <div className="min-w-0">
                 <p className="text-[11px] text-slate-500">Signed in as Main Head</p>
                 <p className="font-semibold text-slate-900 truncate">{email}</p>
               </div>
-              <span className="text-[11px] font-semibold text-[#16A34A] shrink-0">Verified</span>
+              {emailVerified ? (
+                <span className="text-[11px] font-semibold text-[#16A34A] shrink-0">Verified</span>
+              ) : (
+                <span className="text-[11px] font-semibold text-amber-700 shrink-0">Unverified</span>
+              )}
             </div>
+
+            {firebaseUser && !emailVerified && (
+              <div className="p-3.5 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-900 space-y-2.5">
+                <p>
+                  Firestore security rules require a verified Google session for Main Head (<span className="font-semibold">{email}</span>). Sign in with Google to restore full access immediately.
+                </p>
+                <Button
+                  type="button"
+                  variant="primary"
+                  size="sm"
+                  onClick={async () => {
+                    const res = await signInGoogle();
+                    if (res.ok) {
+                      await loadConfig();
+                    } else if (res.error) {
+                      setError(res.error);
+                    }
+                  }}
+                >
+                  Verify with Google
+                </Button>
+              </div>
+            )}
 
             {loadError ? (
               <div className="p-3.5 rounded-lg bg-red-50 border border-red-200 text-xs text-red-800 space-y-2.5">
@@ -230,9 +272,12 @@ export function MainHeadVerificationGate({ children }: { children: React.ReactNo
                   <AlertCircle className="w-4 h-4 text-[#EA4335] shrink-0 mt-0.5" />
                   <p>{loadError}</p>
                 </div>
-                <Button variant="secondary" size="sm" onClick={loadConfig}>
-                  Retry Security Check
-                </Button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button variant="secondary" size="sm" onClick={loadConfig}>
+                    <RefreshCw className="w-3.5 h-3.5" />
+                    Retry Security Check
+                  </Button>
+                </div>
               </div>
             ) : (
               <form onSubmit={isSetupMode ? handleSetupSubmit : handleVerifySubmit} className="space-y-4">
@@ -319,8 +364,15 @@ export function MainHeadVerificationGate({ children }: { children: React.ReactNo
               </form>
             )}
 
-            <div className="pt-3 border-t border-slate-100 flex items-center justify-between text-xs">
-              <span className="text-slate-400">Stored as salted SHA-256 hash</span>
+            <div className="pt-3 border-t border-slate-100 flex items-center justify-between text-xs gap-2">
+              <button
+                type="button"
+                onClick={loadConfig}
+                className="inline-flex items-center gap-1.5 text-slate-500 hover:text-[#2563EB] cursor-pointer"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                Re-check Saved Password
+              </button>
               <button
                 type="button"
                 onClick={handleSignOut}
