@@ -619,6 +619,11 @@ export default function LandingPage() {
                     src={SJ_LOGO_URL}
                     alt="SJ Academia One emblem"
                     referrerPolicy="no-referrer"
+                    onError={(e) => {
+                      if (e.currentTarget.dataset.fallbackApplied) return;
+                      e.currentTarget.dataset.fallbackApplied = '1';
+                      e.currentTarget.src = '/logo.png';
+                    }}
                     className="relative w-full h-full object-contain drop-shadow-[0_12px_28px_rgba(0,212,255,0.3)]"
                   />
                 </motion.div>

@@ -12,7 +12,7 @@ import {
   getFirestore,
   initializeFirestore,
   memoryLocalCache,
-  enableNetwork,
+  terminate,
   doc,
   getDocFromServer,
   type Firestore,
@@ -53,9 +53,7 @@ function createResilientFirestore(): Firestore {
   purgeLegacyFirestoreIndexedDb();
 
   const transportSettings = {
-    experimentalForceLongPolling: true,
-    experimentalLongPollingOptions: { timeoutSeconds: 8 },
-    useFetchStreams: false,
+    experimentalAutoDetectLongPolling: true,
     ignoreUndefinedProperties: true,
     localCache: memoryLocalCache(),
   } as FirestoreSettings;
@@ -75,17 +73,51 @@ export const db = createResilientFirestore();
 export const auth = getAuth(app);
 export const firebaseProjectConfig = firebaseConfig;
 
-if (typeof window !== 'undefined') {
-  window.addEventListener('online', () => {
-    void enableNetwork(db).catch(() => undefined);
-  });
-  if (typeof document !== 'undefined') {
-    document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'visible' && navigator.onLine !== false) {
-        void enableNetwork(db).catch(() => undefined);
-      }
-    });
+const FIRESTORE_RECOVERY_KEY = 'sj_firestore_recovery_ts';
+let firestoreRecoveryInFlight = false;
+
+export function isFirestoreInternalAssertionError(err: unknown): boolean {
+  if (!err) return false;
+  let text = '';
+  if (err instanceof Error) {
+    text = `${err.name} ${err.message} ${err.stack || ''}`;
+  } else if (typeof err === 'string') {
+    text = err;
+  } else {
+    try {
+      text = JSON.stringify(err);
+    } catch {
+      text = String(err);
+    }
   }
+  return /INTERNAL ASSERTION FAILED|Unexpected state \(ID:\s*(?:ca9|b815|[a-z0-9]+)\)/i.test(text);
+}
+
+export async function recoverFromFirestoreAssertion(forceReload = false): Promise<boolean> {
+  if (typeof window === 'undefined' || firestoreRecoveryInFlight) return false;
+  try {
+    const lastTs = Number(sessionStorage.getItem(FIRESTORE_RECOVERY_KEY) || '0');
+    const now = Date.now();
+    if (!forceReload && Number.isFinite(lastTs) && now - lastTs < 15000) {
+      return false;
+    }
+    firestoreRecoveryInFlight = true;
+    sessionStorage.setItem(FIRESTORE_RECOVERY_KEY, String(now));
+  } catch {
+    firestoreRecoveryInFlight = true;
+  }
+
+  try {
+    await Promise.race([
+      terminate(db).catch(() => undefined),
+      new Promise((resolve) => window.setTimeout(resolve, 450)),
+    ]);
+  } catch {
+    // Ignore terminate errors on already-failed client
+  }
+
+  window.location.reload();
+  return true;
 }
 
 export enum OperationType {

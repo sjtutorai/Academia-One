@@ -1,6 +1,23 @@
 import {createRoot} from 'react-dom/client';
 import App from './App.tsx';
 import './index.css';
+import { isFirestoreInternalAssertionError, recoverFromFirestoreAssertion } from './lib/firebase';
+
+// Recover cleanly if Firestore SDK encounters an internal state assertion on an active stream
+if (typeof window !== 'undefined') {
+  window.addEventListener('error', (event) => {
+    if (isFirestoreInternalAssertionError(event.error || event.message)) {
+      event.preventDefault();
+      void recoverFromFirestoreAssertion();
+    }
+  });
+  window.addEventListener('unhandledrejection', (event) => {
+    if (isFirestoreInternalAssertionError(event.reason)) {
+      event.preventDefault();
+      void recoverFromFirestoreAssertion();
+    }
+  });
+}
 
 // Tier-1 Google Maps Platform quota & auth failure listeners (module root)
 (window as unknown as {gm_authFailure?: () => void}).gm_authFailure = () => {

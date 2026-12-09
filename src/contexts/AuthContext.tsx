@@ -371,8 +371,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   // Real-time profile sync & access revocation guard: keeps every portal's active user profile
   // live-synced with Firestore, and immediately signs out non-main_head users if suspended/deleted.
+  const isPreviewActive = Boolean(previewPersona);
   useEffect(() => {
-    if (!firebaseUser || !realProfile || previewPersona) return;
+    if (!firebaseUser || !realProfile || isPreviewActive) return;
+    let active = true;
     const email = (firebaseUser.email || '').trim().toLowerCase();
     const isProtectedMainHead = email === BOOTSTRAPPED_MAIN_HEAD_EMAIL || realProfile.role === 'main_head';
 
@@ -381,6 +383,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const unsub = onSnapshot(
       doc(db, 'users', firebaseUser.uid),
       (snap) => {
+        if (!active) return;
         if (snap.exists()) {
           if (!snap.metadata.fromCache) {
             hasSeenServerDoc = true;
@@ -408,13 +411,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         // Ignore transient network errors
       },
     );
-    return () => unsub();
-  }, [firebaseUser?.uid, realProfile?.uid, previewPersona]);
+    return () => {
+      active = false;
+      unsub();
+    };
+  }, [firebaseUser?.uid, realProfile?.uid, isPreviewActive]);
 
   // Real-time subscription to active user's school document (with token-refresh recovery & missing-school detection)
+  const activeSchoolId = activeUser?.schoolId;
+  const activeUid = activeUser?.uid;
+  const activeEmail = activeUser?.email;
   useEffect(() => {
-    const targetSchoolId = activeUser?.schoolId;
-    if (!activeUser || !targetSchoolId || targetSchoolId === 'platform' || targetSchoolId === 'unassigned') {
+    const targetSchoolId = activeSchoolId;
+    if (!activeUid || !targetSchoolId || targetSchoolId === 'platform' || targetSchoolId === 'unassigned') {
       setActiveSchool(null);
       setSchoolLoading(false);
       setSchoolLoadError(null);
@@ -455,8 +464,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                   return;
                 }
                 // Check if emailDirectory points to a newer school for this user
-                const cleanEmail = (activeUser.email || '').trim().toLowerCase();
-                if (!previewPersona && cleanEmail && auth.currentUser) {
+                const cleanEmail = (activeEmail || '').trim().toLowerCase();
+                if (!isPreviewActive && cleanEmail && auth.currentUser) {
                   try {
                     const dirSnap = await getDoc(doc(db, 'emailDirectory', emailToKey(cleanEmail)));
                     if (!cancelled && dirSnap.exists()) {
@@ -539,7 +548,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       cancelled = true;
       if (activeUnsub) activeUnsub();
     };
-  }, [activeUser?.schoolId, activeUser?.uid, activeUser?.email, previewPersona, schoolReloadTick, ensureUserProfile]);
+  }, [activeSchoolId, activeUid, activeEmail, isPreviewActive, schoolReloadTick, ensureUserProfile]);
 
   const reloadSchool = useCallback(() => {
     setSchoolReloadTick((n) => n + 1);

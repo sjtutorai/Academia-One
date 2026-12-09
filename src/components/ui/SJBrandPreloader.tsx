@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { motion, AnimatePresence, useReducedMotion } from 'motion/react';
 import { MOTION_EASE } from '../../lib/motion';
-import { SJ_LOGO_URL } from './BrandLogo';
+import { SJ_LOGO_URL, SJ_LOGO_FALLBACK_URL } from './BrandLogo';
 
 const PRELOADER_SESSION_KEY = 'sj_academia_preloader_shown_v1';
 
@@ -21,7 +21,7 @@ export function SJBrandPreloader() {
       return false;
     }
   });
-  const [imgFailed, setImgFailed] = useState(false);
+  const [imgStage, setImgStage] = useState<'primary' | 'fallback' | 'text'>('primary');
 
   const dismiss = () => {
     try {
@@ -94,12 +94,12 @@ export function SJBrandPreloader() {
 
               {/* Inner subtle ring glow */}
               <div className="relative z-10 w-20 h-20 rounded-full bg-[#0B1128] border border-indigo-500/30 flex items-center justify-center shadow-[0_0_28px_rgba(37,99,235,0.35)]">
-                {!imgFailed ? (
+                {imgStage !== 'text' ? (
                   <motion.img
-                    src={SJ_LOGO_URL}
+                    src={imgStage === 'primary' ? SJ_LOGO_URL : SJ_LOGO_FALLBACK_URL}
                     alt="SJ Academia One"
                     referrerPolicy="no-referrer"
-                    onError={() => setImgFailed(true)}
+                    onError={() => setImgStage((prev) => (prev === 'primary' ? 'fallback' : 'text'))}
                     initial={{ opacity: 0, scale: 0.88 }}
                     animate={{ opacity: 1, scale: 1 }}
                     transition={{ duration: 0.42, delay: 0.08, ease: MOTION_EASE.out }}

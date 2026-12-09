@@ -3,7 +3,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence, useReducedMotion } from 'motion/react';
 import { Loader2 } from 'lucide-react';
 import { MOTION_EASE } from '../lib/motion';
-import { SJ_LOGO_URL } from '../components/ui/BrandLogo';
+import { SJ_LOGO_URL, SJ_LOGO_FALLBACK_URL } from '../components/ui/BrandLogo';
 
 type TransitionPhase = 'idle' | 'zooming' | 'logo' | 'revealing';
 
@@ -33,7 +33,7 @@ export function LoginTransitionProvider({ children }: { children: React.ReactNod
   const location = useLocation();
   const prefersReducedMotion = useReducedMotion();
   const [phase, setPhase] = useState<TransitionPhase>('idle');
-  const [imgFailed, setImgFailed] = useState(false);
+  const [imgStage, setImgStage] = useState<'primary' | 'fallback' | 'text'>('primary');
   const timersRef = useRef<number[]>([]);
 
   const clearTimers = useCallback(() => {
@@ -158,12 +158,12 @@ export function LoginTransitionProvider({ children }: { children: React.ReactNod
 
                 {/* Inner ring glow + SJ Logo */}
                 <div className="relative z-10 w-20 h-20 rounded-full bg-[#0B1128] border border-cyan-400/25 flex items-center justify-center shadow-[0_0_32px_rgba(37,99,235,0.42)]">
-                  {!imgFailed ? (
+                  {imgStage !== 'text' ? (
                     <img
-                      src={SJ_LOGO_URL}
+                      src={imgStage === 'primary' ? SJ_LOGO_URL : SJ_LOGO_FALLBACK_URL}
                       alt="SJ Academia One"
                       referrerPolicy="no-referrer"
-                      onError={() => setImgFailed(true)}
+                      onError={() => setImgStage((prev) => (prev === 'primary' ? 'fallback' : 'text'))}
                       className="w-14 h-14 object-contain drop-shadow-[0_6px_16px_rgba(0,212,255,0.34)]"
                       draggable={false}
                     />

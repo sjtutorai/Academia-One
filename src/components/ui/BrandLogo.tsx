@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 
-export const SJ_LOGO_URL = '/logo.png';
+export const SJ_LOGO_URL = 'https://sjacademiaone.vercel.app/logo.png';
+export const SJ_LOGO_FALLBACK_URL = '/logo.png';
 
 interface BrandLogoProps {
   size?: 'xs' | 'sm' | 'md' | 'lg' | 'xl';
@@ -28,19 +29,20 @@ export const BrandLogo: React.FC<BrandLogoProps> = ({
   tone = 'light',
   className = '',
 }) => {
-  const [imgFailed, setImgFailed] = useState(false);
+  const [imgStage, setImgStage] = useState<'primary' | 'fallback' | 'text'>('primary');
   const s = SIZE_CLASSES[size];
   const isDark = tone === 'dark';
+  const imgSrc = imgStage === 'primary' ? SJ_LOGO_URL : SJ_LOGO_FALLBACK_URL;
 
   return (
     <span className={`inline-flex items-center gap-2.5 select-none ${className}`}>
       <span className={`inline-flex shrink-0 items-center justify-center ${s.box}`}>
-        {!imgFailed ? (
+        {imgStage !== 'text' ? (
           <img
-            src={SJ_LOGO_URL}
+            src={imgSrc}
             alt="SJ Academia One"
             referrerPolicy="no-referrer"
-            onError={() => setImgFailed(true)}
+            onError={() => setImgStage((prev) => (prev === 'primary' ? 'fallback' : 'text'))}
             className={`h-full w-full object-contain ${
               isDark
                 ? 'drop-shadow-[0_2px_8px_rgba(0,212,255,0.22)]'

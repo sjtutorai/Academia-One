@@ -68,14 +68,16 @@ export function useSchoolData(
       return;
     }
 
+    let active = true;
     setLoading(true);
     const settledCols = new Set<string>();
     const includeTeacherAttendance = !studentUidFilter;
     const total = 13 + (includeSchoolUsers ? 1 : 0) + (includeTeacherAttendance ? 1 : 0);
     const fallbackTimer = window.setTimeout(() => {
-      setLoading(false);
+      if (active) setLoading(false);
     }, 6000);
     const markSettled = (colName: string) => {
+      if (!active) return;
       settledCols.add(colName);
       if (settledCols.size >= total) {
         window.clearTimeout(fallbackTimer);
@@ -92,11 +94,13 @@ export function useSchoolData(
       onSnapshot(
         q,
         (snap) => {
+          if (!active) return;
           const items = snap.docs.map((d) => d.data() as T);
           setter(transform ? transform(items) : items);
           markSettled(colName);
         },
         (err) => {
+          if (!active) return;
           console.warn(`School listener (${colName}) warning:`, err.message);
           markSettled(colName);
         },
@@ -161,6 +165,7 @@ export function useSchoolData(
     }
 
     return () => {
+      active = false;
       window.clearTimeout(fallbackTimer);
       unsubs.forEach((u) => u());
     };

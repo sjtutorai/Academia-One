@@ -29,7 +29,7 @@ import {
   MOTION_SPRING,
 } from '../lib/motion';
 import { Button, GoogleLogo, useToast } from '../components/ui/Primitives';
-import { BrandLogo, SJ_LOGO_URL } from '../components/ui/BrandLogo';
+import { BrandLogo, SJ_LOGO_URL, SJ_LOGO_FALLBACK_URL } from '../components/ui/BrandLogo';
 import type { PlatformUser } from '../types/models';
 
 // ============================================================================
@@ -82,7 +82,7 @@ export function SignInPage() {
 
   // Only populated AFTER genuine Firebase authentication & verification confirmation
   const [authSuccessUser, setAuthSuccessUser] = useState<PlatformUser | null>(null);
-  const [logoImgFailed, setLogoImgFailed] = useState(false);
+  const [logoImgStage, setLogoImgStage] = useState<'primary' | 'fallback' | 'text'>('primary');
 
   useEffect(() => {
     if (entranceReady) return;
@@ -241,12 +241,12 @@ export function SignInPage() {
                   <div className="w-full h-full rounded-full bg-slate-100 dark:bg-[#070B18]" />
                 </div>
                 <div className="relative z-10 w-20 h-20 rounded-full bg-white dark:bg-[#0B1128] border border-slate-200 dark:border-cyan-400/25 flex items-center justify-center shadow-lg">
-                  {!logoImgFailed ? (
+                  {logoImgStage !== 'text' ? (
                     <img
-                      src={SJ_LOGO_URL}
+                      src={logoImgStage === 'primary' ? SJ_LOGO_URL : SJ_LOGO_FALLBACK_URL}
                       alt="SJ Academia One"
                       referrerPolicy="no-referrer"
-                      onError={() => setLogoImgFailed(true)}
+                      onError={() => setLogoImgStage((prev) => (prev === 'primary' ? 'fallback' : 'text'))}
                       className="w-14 h-14 object-contain"
                       draggable={false}
                     />
@@ -286,12 +286,12 @@ export function SignInPage() {
                     <div className="w-full h-full rounded-full bg-white dark:bg-slate-900" />
                   </div>
                   <div className="relative z-10 w-[72px] h-[72px] rounded-full bg-white dark:bg-[#0B1128] flex items-center justify-center shadow-md">
-                    {!logoImgFailed ? (
+                    {logoImgStage !== 'text' ? (
                       <img
-                        src={SJ_LOGO_URL}
+                        src={logoImgStage === 'primary' ? SJ_LOGO_URL : SJ_LOGO_FALLBACK_URL}
                         alt="SJ Academia One"
                         referrerPolicy="no-referrer"
-                        onError={() => setLogoImgFailed(true)}
+                        onError={() => setLogoImgStage((prev) => (prev === 'primary' ? 'fallback' : 'text'))}
                         className="w-12 h-12 object-contain"
                         draggable={false}
                       />

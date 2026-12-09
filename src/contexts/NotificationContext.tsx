@@ -47,9 +47,11 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
       setPreferences(null);
       return;
     }
+    let active = true;
     const unsub = onSnapshot(
       doc(db, 'notificationPreferences', ownerUid),
       (snap) => {
+        if (!active) return;
         if (snap.exists()) {
           setPreferences(snap.data() as NotificationPreferences);
         } else {
@@ -57,10 +59,14 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
         }
       },
       () => {
+        if (!active) return;
         setPreferences(DEFAULT_NOTIFICATION_PREFS(ownerUid));
       },
     );
-    return () => unsub();
+    return () => {
+      active = false;
+      unsub();
+    };
   }, [ownerUid]);
 
   // Subscribe to Real-time Notifications for the signed-in user
@@ -71,10 +77,12 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
       initialLoadedRef.current = false;
       return;
     }
+    let active = true;
     const q = query(collection(db, 'notifications'), where('userId', '==', ownerUid));
     const unsub = onSnapshot(
       q,
       (snap) => {
+        if (!active) return;
         const items: AppNotification[] = snap.docs.map((d) => d.data() as AppNotification);
         items.sort((a, b) => {
           const ta = (a.createdAt as { seconds?: number })?.seconds || 0;
@@ -99,10 +107,14 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
         setNotifications(items);
       },
       (err) => {
+        if (!active) return;
         console.warn('Notification listener warning:', err.message);
       },
     );
-    return () => unsub();
+    return () => {
+      active = false;
+      unsub();
+    };
   }, [ownerUid]);
 
   const enableBrowserPush = useCallback(async () => {
