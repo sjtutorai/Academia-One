@@ -1,4 +1,4 @@
-const CACHE_NAME = 'sj-academia-one-shell-v13';
+const CACHE_NAME = 'sj-academia-one-shell-v14';
 const STATIC_ASSETS = [
   '/',
   '/logo.png',

@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 
-export const SJ_LOGO_URL = 'https://sjacademiaone.vercel.app/logo.png';
+export const SJ_LOGO_URL = 'https://i.ibb.co/vtktYXX/Gradient-SJ-Logo-with-Curved-Swooshes.png';
 export const SJ_LOGO_FALLBACK_URL = '/logo.png';
 
 interface BrandLogoProps {
