@@ -22,8 +22,8 @@ import {
   Globe,
   ShieldCheck,
 } from 'lucide-react';
-import { doc, getDoc, setDoc, serverTimestamp } from 'firebase/firestore';
-import { db, generateId } from '../lib/firebase';
+import { doc, getDoc } from 'firebase/firestore';
+import { db } from '../lib/firebase';
 import { ROLE_HOME_ROUTES } from '../lib/permissions';
 import {
   getStaggerContainerVariants,
@@ -34,10 +34,9 @@ import {
 import { useAuth } from '../contexts/AuthContext';
 import { LoginTriggerButton } from '../contexts/LoginTransitionContext';
 import { ThemeToggleButton, useTheme } from '../contexts/ThemeContext';
-import { Button, useToast } from '../components/ui/Primitives';
+import { Button } from '../components/ui/Primitives';
 import { BrandLogo, SJ_LOGO_URL } from '../components/ui/BrandLogo';
 import { PWAInstallButton } from '../components/shared/PWAControls';
-import { isValidPhoneDigits, sanitizePhoneDigits } from '../lib/schoolCodes';
 import { WordRevealHeading, RevealBlock } from '../components/ui/MotionPrimitives';
 import {
   AnimatedDashboardPreview,
@@ -171,7 +170,6 @@ export default function LandingPage() {
   const { activeUser } = useAuth();
   const { isDark } = useTheme();
   const navigate = useNavigate();
-  const { pushToast } = useToast();
   const prefersReducedMotion = useReducedMotion();
 
   const [scrolled, setScrolled] = useState(false);
@@ -183,19 +181,6 @@ export default function LandingPage() {
     supportPhone: '+1 (800) 555-0199',
     allowPublicRegistration: true,
   });
-
-  // School Registration / Enquiry Form State
-  const [enquiry, setEnquiry] = useState({
-    schoolName: '',
-    contactName: '',
-    email: '',
-    phone: '',
-    estimatedStudents: '350',
-    message: '',
-  });
-  const [submittingEnquiry, setSubmittingEnquiry] = useState(false);
-  const [enquirySubmitted, setEnquirySubmitted] = useState(false);
-  const [enquiryError, setEnquiryError] = useState('');
 
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 24);
@@ -216,45 +201,6 @@ export default function LandingPage() {
     const el = document.getElementById(id);
     if (el) {
       el.scrollIntoView({ behavior: prefersReducedMotion ? 'auto' : 'smooth', block: 'start' });
-    }
-  };
-
-  const handleEnquirySubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setEnquiryError('');
-    if (enquiry.schoolName.trim().length < 2 || enquiry.contactName.trim().length < 2) {
-      setEnquiryError('Please provide both your school name and primary contact name.');
-      return;
-    }
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(enquiry.email.trim())) {
-      setEnquiryError('Please enter a valid work email address.');
-      return;
-    }
-    if (enquiry.phone.trim() && !isValidPhoneDigits(enquiry.phone.trim())) {
-      setEnquiryError('Phone number must contain only 10 to 15 numeric digits.');
-      return;
-    }
-    setSubmittingEnquiry(true);
-    try {
-      const id = generateId('enq');
-      await setDoc(doc(db, 'schoolEnquiries', id), {
-        id,
-        schoolName: enquiry.schoolName.trim().slice(0, 140),
-        contactName: enquiry.contactName.trim().slice(0, 120),
-        email: enquiry.email.trim().toLowerCase().slice(0, 160),
-        phone: sanitizePhoneDigits(enquiry.phone),
-        estimatedStudents: Number(enquiry.estimatedStudents) || 0,
-        message: enquiry.message.trim().slice(0, 1000),
-        status: 'new',
-        createdAt: serverTimestamp(),
-      });
-      setEnquirySubmitted(true);
-      setEnquiry({ schoolName: '', contactName: '', email: '', phone: '', estimatedStudents: '350', message: '' });
-      pushToast('success', 'School enquiry submitted. The platform team will follow up shortly.');
-    } catch {
-      setEnquiryError('Could not submit your enquiry right now. Please email support directly.');
-    } finally {
-      setSubmittingEnquiry(false);
     }
   };
 
@@ -855,11 +801,10 @@ export default function LandingPage() {
       {/* Interactive Testimonials Carousel */}
       <TestimonialsCarousel />
 
-      {/* FAQ + School Registration Enquiry & Contact */}
+      {/* FAQ & Direct Support Contact */}
       <section id="faq" className="bg-white dark:bg-slate-900/60 border-t border-slate-200 dark:border-slate-800 py-16">
-        <RevealBlock direction="up" className="max-w-7xl mx-auto px-6 grid lg:grid-cols-12 gap-12 items-start">
-          {/* FAQ Column */}
-          <div className="lg:col-span-5">
+        <RevealBlock direction="up" className="max-w-4xl mx-auto px-6">
+          <div>
             <p className="text-xs font-semibold text-sky-700 dark:text-cyan-400 tracking-wide">Frequently Asked Questions</p>
             <h2 className="mt-2 text-2xl font-bold font-display text-[#0B1128] dark:text-white tracking-tight">
               Security, access &amp; onboarding answers
@@ -896,138 +841,19 @@ export default function LandingPage() {
               ))}
             </div>
 
-            <div className="mt-6 space-y-2 text-sm text-slate-600 dark:text-slate-300">
-              <div className="flex items-center gap-2.5">
-                <Mail className="w-4 h-4 text-sky-600 dark:text-cyan-400" />
-                <span>{settings.supportEmail || 'support@academiaone.edu'}</span>
+            <div id="contact" className="mt-8 grid sm:grid-cols-3 gap-4 text-sm text-slate-600 dark:text-slate-300">
+              <div className="flex items-center gap-2.5 p-3.5 rounded-lg bg-[#F8FAFC] dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+                <Mail className="w-4 h-4 text-sky-600 dark:text-cyan-400 shrink-0" />
+                <span className="truncate">{settings.supportEmail || 'support@academiaone.edu'}</span>
               </div>
-              <div className="flex items-center gap-2.5">
-                <Phone className="w-4 h-4 text-purple-600 dark:text-purple-400" />
-                <span>{settings.supportPhone || '+1 (800) 555-0199'}</span>
+              <div className="flex items-center gap-2.5 p-3.5 rounded-lg bg-[#F8FAFC] dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+                <Phone className="w-4 h-4 text-purple-600 dark:text-purple-400 shrink-0" />
+                <span className="truncate">{settings.supportPhone || '+1 (800) 555-0199'}</span>
               </div>
-              <div className="flex items-center gap-2.5">
-                <MapPin className="w-4 h-4 text-orange-600 dark:text-amber-400" />
-                <span>Multi-Region Cloud Platform · 100% Free for Schools</span>
+              <div className="flex items-center gap-2.5 p-3.5 rounded-lg bg-[#F8FAFC] dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+                <MapPin className="w-4 h-4 text-orange-600 dark:text-amber-400 shrink-0" />
+                <span className="truncate">Multi-Region Cloud · 100% Free</span>
               </div>
-            </div>
-          </div>
-
-          {/* School Registration Enquiry Form */}
-          <div id="contact" className="lg:col-span-7 bg-[#F8FAFC] dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
-            <div className="h-1 w-full sj-spectrum-bar" aria-hidden="true" />
-            <div className="p-7">
-            <h3 className="text-xl font-bold font-display text-[#0B1128] dark:text-white">
-              School &amp; Institute Onboarding Enquiry
-            </h3>
-            <p className="text-sm text-slate-600 dark:text-slate-300 mt-1">
-              Have questions before submitting your free school or institute application? Send a message directly to our onboarding team.
-            </p>
-
-            {settings.allowPublicRegistration === false ? (
-              <div className="mt-6 p-5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-sm text-slate-600 dark:text-slate-300">
-                Public onboarding self-enquiries are currently paused by the platform administrator. Please contact{' '}
-                <span className="font-semibold text-slate-900 dark:text-white">{settings.supportEmail}</span> directly.
-              </div>
-            ) : enquirySubmitted ? (
-              <div className="mt-6 p-6 bg-green-50 dark:bg-emerald-950/40 border border-green-200 dark:border-emerald-800 rounded-lg">
-                <p className="text-sm font-semibold text-green-900 dark:text-emerald-200">Enquiry received</p>
-                <p className="text-sm text-green-800 dark:text-emerald-300 mt-1">
-                  Thank you. Your onboarding enquiry has been logged for review by the platform administration team.
-                </p>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  className="mt-4"
-                  onClick={() => setEnquirySubmitted(false)}
-                >
-                  Submit Another Enquiry
-                </Button>
-              </div>
-            ) : (
-              <form onSubmit={handleEnquirySubmit} className="mt-5 space-y-4">
-                <div className="grid sm:grid-cols-2 gap-4">
-                  <div>
-                    <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">School Name *</label>
-                    <input
-                      type="text"
-                      required
-                      value={enquiry.schoolName}
-                      onChange={(e) => setEnquiry({ ...enquiry, schoolName: e.target.value })}
-                      placeholder="Enter school name"
-                      className="w-full px-3.5 py-2 text-sm bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-lg transition-colors focus:outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-500/15"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">Contact Person *</label>
-                    <input
-                      type="text"
-                      required
-                      value={enquiry.contactName}
-                      onChange={(e) => setEnquiry({ ...enquiry, contactName: e.target.value })}
-                      placeholder="Enter contact person name"
-                      className="w-full px-3.5 py-2 text-sm bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-lg transition-colors focus:outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-500/15"
-                    />
-                  </div>
-                </div>
-
-                <div className="grid sm:grid-cols-3 gap-4">
-                  <div>
-                    <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">Official Email *</label>
-                    <input
-                      type="email"
-                      required
-                      value={enquiry.email}
-                      onChange={(e) => setEnquiry({ ...enquiry, email: e.target.value })}
-                      placeholder="Enter official email"
-                      className="w-full px-3.5 py-2 text-sm bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-lg transition-colors focus:outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-500/15"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">Phone (Numbers only)</label>
-                    <input
-                      type="tel"
-                      inputMode="numeric"
-                      pattern="[0-9]*"
-                      maxLength={15}
-                      value={enquiry.phone}
-                      onChange={(e) => setEnquiry({ ...enquiry, phone: sanitizePhoneDigits(e.target.value) })}
-                      placeholder="Enter phone number"
-                      className="w-full px-3.5 py-2 text-sm bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-lg tabular-nums transition-colors focus:outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-500/15"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">Est. Students</label>
-                    <input
-                      type="number"
-                      min={10}
-                      max={20000}
-                      value={enquiry.estimatedStudents}
-                      onChange={(e) => setEnquiry({ ...enquiry, estimatedStudents: e.target.value })}
-                      className="w-full px-3.5 py-2 text-sm bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-lg tabular-nums transition-colors focus:outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-500/15"
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">Academic Requirements</label>
-                  <textarea
-                    rows={3}
-                    value={enquiry.message}
-                    onChange={(e) => setEnquiry({ ...enquiry, message: e.target.value })}
-                    placeholder="Share grade levels, target start semester, or migration needs..."
-                    className="w-full px-3.5 py-2 text-sm bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-lg transition-colors focus:outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-500/15"
-                  />
-                </div>
-
-                {enquiryError && <p className="text-xs text-red-600 dark:text-red-400">{enquiryError}</p>}
-
-                <div className="flex items-center justify-end">
-                  <Button type="submit" variant="navy" loading={submittingEnquiry}>
-                    {submittingEnquiry ? 'Submitting…' : 'Submit School Enquiry'}
-                  </Button>
-                </div>
-              </form>
-            )}
             </div>
           </div>
         </RevealBlock>
