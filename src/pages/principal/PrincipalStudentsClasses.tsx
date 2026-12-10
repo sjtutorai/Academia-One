@@ -53,7 +53,13 @@ import {
   sortClassesInOrder,
   type StudentFourCodePack,
 } from '../../lib/schoolCodes';
-import { doesTeacherMatchSubject, partitionTeachersForSubject } from '../../lib/subjectMatching';
+import {
+  deduplicateSubjectNames,
+  doesTeacherMatchSubject,
+  getCanonicalSubjectDisplayName,
+  getStrictSubjectKey,
+  partitionTeachersForSubject,
+} from '../../lib/subjectMatching';
 import {
   Button,
   EmptyState,
@@ -1954,7 +1960,7 @@ export function PrincipalClassesSubjectsView({
     if (!teacher) return;
     const addIds = Array.isArray(classIdOrIds) ? classIdOrIds : [classIdOrIds];
     const nextAssigned = Array.from(new Set([...(teacher.assignedClassIds || []), ...addIds])).filter(Boolean);
-    const nextSubjects = Array.from(new Set([...(teacher.subjects || []), subjectName])).slice(0, 20);
+    const nextSubjects = deduplicateSubjectNames([...(teacher.subjects || []), subjectName]).slice(0, 20);
     await updateDoc(doc(db, 'teachers', teacher.id), {
       assignedClassIds: nextAssigned,
       subjects: nextSubjects,
@@ -2166,7 +2172,7 @@ export function PrincipalClassesSubjectsView({
         : [];
 
       for (const draft of validDrafts) {
-        const subName = draft.name.trim().slice(0, 100);
+        const subName = getCanonicalSubjectDisplayName(draft.name).slice(0, 100);
         const subCode = (
           draft.code.trim() ||
           `${subName.replace(/[^A-Za-z]/g, '').slice(0, 4).toUpperCase() || 'SUB'}-${cleanCode}`
@@ -2215,9 +2221,13 @@ export function PrincipalClassesSubjectsView({
               : [{ id: savedClassId, name: className, code: cleanCode } as SchoolClass];
 
           const createdSectionIdsForTeacher: string[] = [];
+          const subKey = getStrictSubjectKey(subName);
           for (const secCls of sectionsToCreate) {
             const existsInSec = subjects.some(
-              (s) => s.classId === secCls.id && s.name.trim().toLowerCase() === subName.toLowerCase(),
+              (s) =>
+                s.status !== 'archived' &&
+                s.classId === secCls.id &&
+                getStrictSubjectKey(s.name) === subKey,
             );
             if (existsInSec) continue;
             const newSubId = generateId('sub');
@@ -2292,7 +2302,7 @@ export function PrincipalClassesSubjectsView({
   const handleSaveSubject = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!canWrite) return;
-    const cleanName = subForm.name.trim().slice(0, 100);
+    const cleanName = getCanonicalSubjectDisplayName(subForm.name).slice(0, 100);
     if (!cleanName) return;
 
     if (editingSubject) {
@@ -2356,19 +2366,27 @@ export function PrincipalClassesSubjectsView({
       let created = 0;
       let updatedExisting = 0;
       const affectedClassIdsForTeacher: string[] = [];
+      const cleanNameKey = getStrictSubjectKey(cleanName);
 
       for (const targetCls of targetClasses) {
         const existingSub = subjects.find(
-          (s) => s.classId === targetCls.id && s.name.trim().toLowerCase() === cleanName.toLowerCase(),
+          (s) =>
+            s.status !== 'archived' &&
+            s.classId === targetCls.id &&
+            getStrictSubjectKey(s.name) === cleanNameKey,
         );
         if (existingSub) {
-          if (teacher && existingSub.teacherId !== teacher.id) {
+          if (
+            (teacher && existingSub.teacherId !== teacher.id) ||
+            existingSub.name !== cleanName
+          ) {
             await updateDoc(doc(db, 'subjects', existingSub.id), {
-              teacherId: teacher.id,
-              teacherName: teacher.name,
+              name: cleanName,
+              teacherId: teacher ? teacher.id : existingSub.teacherId || '',
+              teacherName: teacher ? teacher.name : existingSub.teacherName || '',
               updatedAt: serverTimestamp(),
             });
-            affectedClassIdsForTeacher.push(targetCls.id);
+            if (teacher) affectedClassIdsForTeacher.push(targetCls.id);
             updatedExisting += 1;
           }
           continue;

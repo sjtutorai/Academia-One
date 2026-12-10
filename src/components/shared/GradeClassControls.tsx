@@ -1,13 +1,20 @@
 import React, { useMemo, useState } from 'react';
 import { motion, AnimatePresence, useReducedMotion } from 'motion/react';
-import { BookOpen, Building2, Check, CheckSquare, Copy, GraduationCap, Layers, Square, X } from 'lucide-react';
+import { BookOpen, Building2, Check, CheckSquare, Copy, GraduationCap, Layers, Plus, Square, X } from 'lucide-react';
 import {
   formatStudentFourCodeMessage,
   groupClassesByGrade,
+  sortClassesInOrder,
   summarizeClassesByGrade,
   type StudentFourCodePack,
 } from '../../lib/schoolCodes';
-import { doesTeacherMatchSubject } from '../../lib/subjectMatching';
+import {
+  deduplicateClassSubjects,
+  deduplicateSubjectNames,
+  doesTeacherMatchSubject,
+  getCanonicalSubjectDisplayName,
+  getStrictSubjectKey,
+} from '../../lib/subjectMatching';
 import { MOTION_EASE } from '../../lib/motion';
 import { Button, Modal, useToast } from '../ui/Primitives';
 import type { SchoolClass, Subject } from '../../types/models';
@@ -674,6 +681,11 @@ export function CoordinatorGradeOnlyPicker({
 // ============================================================================
 // 6. Teacher Subject & Class Assignment Picker (Driven by Subjects in Classes)
 // ============================================================================
+export interface PendingClassSubject {
+  classId: string;
+  subjectName: string;
+}
+
 export function TeacherSubjectClassPicker({
   classes,
   subjects,
@@ -683,6 +695,8 @@ export function TeacherSubjectClassPicker({
   onChangeSubjectIds,
   selectedClassIds,
   onChangeClassIds,
+  pendingClassSubjects = [],
+  onChangePendingClassSubjects,
   disabled = false,
 }: {
   classes: SchoolClass[];
@@ -693,12 +707,47 @@ export function TeacherSubjectClassPicker({
   onChangeSubjectIds: (nextSubjectIds: string[]) => void;
   selectedClassIds: string[];
   onChangeClassIds: (nextClassIds: string[]) => void;
+  pendingClassSubjects?: PendingClassSubject[];
+  onChangePendingClassSubjects?: (nextPending: PendingClassSubject[]) => void;
   disabled?: boolean;
 }) {
   const prefersReducedMotion = useReducedMotion();
   const gradeGroups = useMemo(() => groupClassesByGrade(classes), [classes]);
   const [activeGrade, setActiveGrade] = useState<string>(() => gradeGroups[0]?.gradeLevel || '');
-  const [subjectFilter, setSubjectFilter] = useState<string>('all');
+  const [subjectFilterKey, setSubjectFilterKey] = useState<string>('all');
+  const [customSubjectDraftByClass, setCustomSubjectDraftByClass] = useState<Record<string, string>>({});
+
+  // Merge accidental synonym duplicates per class (e.g., "Maths" + "Mathematics" in Class 9 A -> one canonical slot)
+  const {
+    canonical: canonicalSubjects,
+    duplicatesByPrimaryId,
+    primaryIdByAnyId,
+  } = useMemo(
+    () => deduplicateClassSubjects(subjects, editingTeacherId),
+    [subjects, editingTeacherId],
+  );
+
+  const mergedDuplicateCount = useMemo(() => {
+    let count = 0;
+    duplicatesByPrimaryId.forEach((dups) => {
+      count += dups.length;
+    });
+    return count;
+  }, [duplicatesByPrimaryId]);
+
+  const canonicalTeacherSubjects = useMemo(
+    () => deduplicateSubjectNames(teacherSubjectNames),
+    [teacherSubjectNames],
+  );
+
+  const normalizedSelectedSubjectIds = useMemo(() => {
+    const out = new Set<string>();
+    selectedSubjectIds.forEach((id) => {
+      const mapped = primaryIdByAnyId.get(id);
+      if (mapped) out.add(mapped);
+    });
+    return Array.from(out);
+  }, [selectedSubjectIds, primaryIdByAnyId]);
 
   const resolvedGrade = useMemo(() => {
     if (gradeGroups.some((g) => g.gradeLevel === activeGrade)) return activeGrade;
@@ -710,7 +759,10 @@ export function TeacherSubjectClassPicker({
     [gradeGroups, resolvedGrade],
   );
 
-  const selectedSubSet = useMemo(() => new Set(selectedSubjectIds), [selectedSubjectIds]);
+  const selectedSubSet = useMemo(
+    () => new Set(normalizedSelectedSubjectIds),
+    [normalizedSelectedSubjectIds],
+  );
   const classById = useMemo(() => new Map(classes.map((c) => [c.id, c])), [classes]);
 
   const currentGradeClassIds = useMemo(
@@ -719,37 +771,128 @@ export function TeacherSubjectClassPicker({
   );
 
   const gradeSubjects = useMemo(() => {
-    const list = subjects.filter((s) => currentGradeClassIds.has(s.classId));
+    const list = canonicalSubjects.filter((s) => currentGradeClassIds.has(s.classId));
     return list.sort((a, b) => {
       const clsA = classById.get(a.classId);
       const clsB = classById.get(b.classId);
       const secDiff = (clsA?.section || '').localeCompare(clsB?.section || '', undefined, { numeric: true });
       if (secDiff !== 0) return secDiff;
-      return a.name.localeCompare(b.name);
+      return getCanonicalSubjectDisplayName(a.name).localeCompare(getCanonicalSubjectDisplayName(b.name));
     });
-  }, [subjects, currentGradeClassIds, classById]);
+  }, [canonicalSubjects, currentGradeClassIds, classById]);
 
-  const uniqueSubjectNamesInGrade = useMemo(
-    () => Array.from(new Set(gradeSubjects.map((s) => s.name))).sort((a, b) => a.localeCompare(b)),
-    [gradeSubjects],
-  );
+  // Unique canonical subjects in the active grade (e.g., only "Mathematics", never both "Maths" and "Mathematics")
+  const uniqueSubjectsInGrade = useMemo(() => {
+    const byKey = new Map<string, string>();
+    gradeSubjects.forEach((s) => {
+      const key = getStrictSubjectKey(s.name);
+      if (key && !byKey.has(key)) {
+        byKey.set(key, getCanonicalSubjectDisplayName(s.name));
+      }
+    });
+    return Array.from(byKey.entries())
+      .map(([key, label]) => ({ key, label }))
+      .sort((a, b) => a.label.localeCompare(b.label));
+  }, [gradeSubjects]);
 
   const visibleGradeSubjects = useMemo(
     () =>
-      subjectFilter === 'all'
+      subjectFilterKey === 'all'
         ? gradeSubjects
-        : gradeSubjects.filter((s) => s.name.toLowerCase() === subjectFilter.toLowerCase()),
-    [gradeSubjects, subjectFilter],
+        : gradeSubjects.filter((s) => getStrictSubjectKey(s.name) === subjectFilterKey),
+    [gradeSubjects, subjectFilterKey],
   );
 
   const selectedSubjectsList = useMemo(
-    () => subjects.filter((s) => selectedSubSet.has(s.id)),
-    [subjects, selectedSubSet],
+    () => canonicalSubjects.filter((s) => selectedSubSet.has(s.id)),
+    [canonicalSubjects, selectedSubSet],
+  );
+
+  // School-wide canonical subject catalog so Principals can easily assign multiple subjects to any class
+  const schoolWideSubjectOptions = useMemo(
+    () =>
+      deduplicateSubjectNames([
+        ...canonicalTeacherSubjects,
+        ...canonicalSubjects.map((s) => s.name),
+      ]).sort((a, b) => a.localeCompare(b)),
+    [canonicalTeacherSubjects, canonicalSubjects],
+  );
+
+  // Group all selected & pending subject assignments cleanly BY CLASS
+  const groupedAssignedClasses = useMemo(() => {
+    const involvedClassIds = Array.from(
+      new Set([
+        ...selectedClassIds,
+        ...selectedSubjectsList.map((s) => s.classId),
+        ...pendingClassSubjects.map((p) => p.classId),
+      ]),
+    ).filter((cid) => classById.has(cid));
+
+    const orderedClasses = sortClassesInOrder(
+      involvedClassIds.map((cid) => classById.get(cid)!),
+    );
+
+    return orderedClasses.map((cls) => {
+      const existingSelected = selectedSubjectsList
+        .filter((s) => s.classId === cls.id)
+        .sort((a, b) =>
+          getCanonicalSubjectDisplayName(a.name).localeCompare(getCanonicalSubjectDisplayName(b.name)),
+        );
+      const selectedKeys = new Set(existingSelected.map((s) => getStrictSubjectKey(s.name)));
+
+      const pendingForClass = pendingClassSubjects.filter((p) => {
+        if (p.classId !== cls.id) return false;
+        const key = getStrictSubjectKey(p.subjectName);
+        return Boolean(key) && !selectedKeys.has(key);
+      });
+
+      const allAssignedKeys = new Set<string>([
+        ...selectedKeys,
+        ...pendingForClass.map((p) => getStrictSubjectKey(p.subjectName)),
+      ]);
+
+      // Build available subjects to add to this specific class (never repeating an already-assigned canonical subject)
+      const existingInClass = canonicalSubjects
+        .filter((s) => s.classId === cls.id && !allAssignedKeys.has(getStrictSubjectKey(s.name)))
+        .sort((a, b) =>
+          getCanonicalSubjectDisplayName(a.name).localeCompare(getCanonicalSubjectDisplayName(b.name)),
+        );
+      const existingInClassKeys = new Set(existingInClass.map((s) => getStrictSubjectKey(s.name)));
+
+      const extraSchoolSubjects = schoolWideSubjectOptions.filter((name) => {
+        const key = getStrictSubjectKey(name);
+        return Boolean(key) && !allAssignedKeys.has(key) && !existingInClassKeys.has(key);
+      });
+
+      return {
+        cls,
+        existingSelected,
+        pendingForClass,
+        existingInClass,
+        extraSchoolSubjects,
+      };
+    });
+  }, [
+    selectedClassIds,
+    selectedSubjectsList,
+    pendingClassSubjects,
+    classById,
+    canonicalSubjects,
+    schoolWideSubjectOptions,
+  ]);
+
+  const totalAssignedSubjectSlots = useMemo(
+    () =>
+      groupedAssignedClasses.reduce(
+        (acc, row) => acc + row.existingSelected.length + row.pendingForClass.length,
+        0,
+      ),
+    [groupedAssignedClasses],
   );
 
   const syncClassIdsFromSubjects = (nextSubIds: string[]) => {
     const nextSubSet = new Set(nextSubIds);
-    const classIdsFromSubs = subjects.filter((s) => nextSubSet.has(s.id)).map((s) => s.classId);
+    const classIdsFromSubs = canonicalSubjects.filter((s) => nextSubSet.has(s.id)).map((s) => s.classId);
     const merged = Array.from(new Set([...selectedClassIds, ...classIdsFromSubs]));
     onChangeSubjectIds(nextSubIds);
     onChangeClassIds(merged);
@@ -761,26 +904,57 @@ export function TeacherSubjectClassPicker({
     const addedClassIds = nextClassIds.filter((cid) => !prevSet.has(cid));
 
     // Drop any subject slot whose class was explicitly removed so removed classes stay removed on Save
-    let nextSubIds = selectedSubjectIds.filter((subId) => {
-      const sub = subjects.find((s) => s.id === subId);
+    let nextSubIds = normalizedSelectedSubjectIds.filter((subId) => {
+      const sub = canonicalSubjects.find((s) => s.id === subId);
       return !sub || nextSet.has(sub.classId);
     });
 
-    // For newly added classes, auto-link unassigned subject slots matching this teacher's subjects
-    if (addedClassIds.length > 0 && teacherSubjectNames.length > 0) {
-      const addedSet = new Set(addedClassIds);
-      const autoLinkedIds = subjects
-        .filter(
-          (s) =>
-            s.status !== 'archived' &&
-            addedSet.has(s.classId) &&
-            (!s.teacherId || s.teacherId === editingTeacherId) &&
-            doesTeacherMatchSubject(teacherSubjectNames, s.name, s.code),
-        )
-        .map((s) => s.id);
-      if (autoLinkedIds.length > 0) {
-        nextSubIds = Array.from(new Set([...nextSubIds, ...autoLinkedIds]));
+    let nextPending = pendingClassSubjects.filter((p) => nextSet.has(p.classId));
+
+    // For newly added classes, auto-link at most ONE canonical subject per matching specialty
+    // and queue missing specialties when the teacher teaches multiple subjects.
+    if (addedClassIds.length > 0 && canonicalTeacherSubjects.length > 0) {
+      const nextSubSetLocal = new Set(nextSubIds);
+      for (const cid of addedClassIds) {
+        const classSubs = canonicalSubjects.filter((s) => s.classId === cid);
+        const linkedKeys = new Set<string>(
+          classSubs
+            .filter((s) => nextSubSetLocal.has(s.id))
+            .map((s) => getStrictSubjectKey(s.name)),
+        );
+
+        for (const specialty of canonicalTeacherSubjects) {
+          const specKey = getStrictSubjectKey(specialty);
+          if (!specKey || linkedKeys.has(specKey)) continue;
+
+          // Match an existing canonical subject in this class (preferring unassigned or already owned by this teacher)
+          const match =
+            classSubs.find(
+              (s) =>
+                (!s.teacherId || s.teacherId === editingTeacherId) &&
+                (getStrictSubjectKey(s.name) === specKey ||
+                  doesTeacherMatchSubject([specialty], s.name, s.code)),
+            ) ||
+            classSubs.find((s) => getStrictSubjectKey(s.name) === specKey);
+
+          if (match && (!match.teacherId || match.teacherId === editingTeacherId)) {
+            nextSubSetLocal.add(match.id);
+            linkedKeys.add(getStrictSubjectKey(match.name));
+          } else if (!match && onChangePendingClassSubjects) {
+            const alreadyPending = nextPending.some(
+              (p) => p.classId === cid && getStrictSubjectKey(p.subjectName) === specKey,
+            );
+            if (!alreadyPending) {
+              nextPending = [
+                ...nextPending,
+                { classId: cid, subjectName: getCanonicalSubjectDisplayName(specialty) },
+              ];
+              linkedKeys.add(specKey);
+            }
+          }
+        }
       }
+      nextSubIds = Array.from(nextSubSetLocal);
     }
 
     onChangeClassIds(nextClassIds);
@@ -790,36 +964,90 @@ export function TeacherSubjectClassPicker({
     ) {
       onChangeSubjectIds(nextSubIds);
     }
+    if (onChangePendingClassSubjects && nextPending !== pendingClassSubjects) {
+      onChangePendingClassSubjects(nextPending);
+    }
   };
 
-  const pendingAutoCreateCount = useMemo(() => {
-    if (teacherSubjectNames.length === 0 || selectedClassIds.length === 0) return 0;
-    const explicitClassIds = new Set(
-      subjects.filter((s) => selectedSubSet.has(s.id)).map((s) => s.classId),
+  const addSubjectToClass = (classId: string, rawSubjectName: string) => {
+    if (disabled) return;
+    const cleanDisplay = getCanonicalSubjectDisplayName(rawSubjectName);
+    const key = getStrictSubjectKey(cleanDisplay);
+    if (!key) return;
+
+    // Ensure class is included in selectedClassIds
+    if (!selectedClassIds.includes(classId)) {
+      onChangeClassIds([...selectedClassIds, classId]);
+    }
+
+    // If a canonical subject doc already exists in this class, select it instead of creating a duplicate
+    const existingSub = canonicalSubjects.find(
+      (s) => s.classId === classId && getStrictSubjectKey(s.name) === key,
     );
-    return selectedClassIds.filter((cid) => {
-      if (explicitClassIds.has(cid)) return false;
-      const hasMatchingExisting = subjects.some(
-        (s) =>
-          s.status !== 'archived' &&
-          s.classId === cid &&
-          doesTeacherMatchSubject(teacherSubjectNames, s.name, s.code),
+    if (existingSub) {
+      if (!selectedSubSet.has(existingSub.id)) {
+        onChangeSubjectIds([...normalizedSelectedSubjectIds, existingSub.id]);
+      }
+      if (onChangePendingClassSubjects) {
+        onChangePendingClassSubjects(
+          pendingClassSubjects.filter(
+            (p) => !(p.classId === classId && getStrictSubjectKey(p.subjectName) === key),
+          ),
+        );
+      }
+      return;
+    }
+
+    if (onChangePendingClassSubjects) {
+      const alreadyPending = pendingClassSubjects.some(
+        (p) => p.classId === classId && getStrictSubjectKey(p.subjectName) === key,
       );
-      return !hasMatchingExisting;
-    }).length;
-  }, [teacherSubjectNames, selectedClassIds, subjects, selectedSubSet]);
+      if (!alreadyPending) {
+        onChangePendingClassSubjects([
+          ...pendingClassSubjects,
+          { classId, subjectName: cleanDisplay },
+        ]);
+      }
+    }
+  };
+
+  const removePendingSubject = (classId: string, subjectName: string) => {
+    if (disabled || !onChangePendingClassSubjects) return;
+    const dropKey = getStrictSubjectKey(subjectName);
+    const nextPending = pendingClassSubjects.filter(
+      (p) => !(p.classId === classId && getStrictSubjectKey(p.subjectName) === dropKey),
+    );
+    onChangePendingClassSubjects(nextPending);
+  };
+
+  const removeClassEntirely = (classId: string) => {
+    if (disabled) return;
+    handleDirectClassIdsChange(selectedClassIds.filter((cid) => cid !== classId));
+  };
 
   const toggleSubject = (sub: Subject) => {
     if (disabled) return;
     if (selectedSubSet.has(sub.id)) {
-      const nextSubIds = selectedSubjectIds.filter((id) => id !== sub.id);
+      const nextSubIds = normalizedSelectedSubjectIds.filter((id) => id !== sub.id);
       onChangeSubjectIds(nextSubIds);
-      const stillTeachesClass = subjects.some((s) => nextSubIds.includes(s.id) && s.classId === sub.classId);
-      if (!stillTeachesClass) {
+      const stillHasExisting = canonicalSubjects.some(
+        (s) => nextSubIds.includes(s.id) && s.classId === sub.classId,
+      );
+      const stillHasPending = pendingClassSubjects.some((p) => p.classId === sub.classId);
+      if (!stillHasExisting && !stillHasPending) {
         onChangeClassIds(selectedClassIds.filter((cid) => cid !== sub.classId));
       }
     } else {
-      syncClassIdsFromSubjects([...selectedSubjectIds, sub.id]);
+      const nextSubIds = Array.from(new Set([...normalizedSelectedSubjectIds, sub.id]));
+      syncClassIdsFromSubjects(nextSubIds);
+      if (onChangePendingClassSubjects) {
+        const subKey = getStrictSubjectKey(sub.name);
+        onChangePendingClassSubjects(
+          pendingClassSubjects.filter(
+            (p) => !(p.classId === sub.classId && getStrictSubjectKey(p.subjectName) === subKey),
+          ),
+        );
+      }
     }
   };
 
@@ -828,27 +1056,32 @@ export function TeacherSubjectClassPicker({
     const allSel = visibleGradeSubjects.every((s) => selectedSubSet.has(s.id));
     if (allSel) {
       const drop = new Set(visibleGradeSubjects.map((s) => s.id));
-      const nextSubIds = selectedSubjectIds.filter((id) => !drop.has(id));
+      const nextSubIds = normalizedSelectedSubjectIds.filter((id) => !drop.has(id));
       onChangeSubjectIds(nextSubIds);
-      const remainingClasses = new Set(subjects.filter((s) => nextSubIds.includes(s.id)).map((s) => s.classId));
+      const remainingClasses = new Set([
+        ...canonicalSubjects.filter((s) => nextSubIds.includes(s.id)).map((s) => s.classId),
+        ...pendingClassSubjects.map((p) => p.classId),
+      ]);
       const droppedClassIds = new Set(visibleGradeSubjects.map((s) => s.classId));
       onChangeClassIds(selectedClassIds.filter((cid) => !droppedClassIds.has(cid) || remainingClasses.has(cid)));
     } else {
-      const mergedSubIds = Array.from(new Set([...selectedSubjectIds, ...visibleGradeSubjects.map((s) => s.id)]));
+      const mergedSubIds = Array.from(
+        new Set([...normalizedSelectedSubjectIds, ...visibleGradeSubjects.map((s) => s.id)]),
+      );
       syncClassIdsFromSubjects(mergedSubIds);
     }
   };
 
-  if (subjects.length === 0) {
+  if (canonicalSubjects.length === 0) {
     return (
       <div className="space-y-3">
         <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900">
-          No subjects have been added under <strong>Classes &amp; Subjects</strong> yet. Add subjects to classes first to map teachers directly by Subject &amp; Class, or pick classes below.
+          No subjects have been added under <strong>Classes &amp; Subjects</strong> yet. Pick classes below and add any subjects per class — saving will automatically create and link them.
         </div>
         <GradeDropdownClassPicker
           classes={classes}
           selectedClassIds={selectedClassIds}
-          onChange={onChangeClassIds}
+          onChange={handleDirectClassIdsChange}
           label="Assigned Teaching Classes"
           helperText="Select a Grade from the dropdown, then pick sections in A–Z order."
           disabled={disabled}
@@ -866,16 +1099,17 @@ export function TeacherSubjectClassPicker({
             Assign by Subject &amp; Class
           </p>
           <p className="text-[11px] text-slate-500 mt-0.5">
-            Choose a Grade and Subject configured under Classes &amp; Subjects to assign this teacher cleanly.
+            Select one or multiple subjects per class (e.g., Class 9 B: Mathematics, English). Equivalent names like Maths &amp; Mathematics are automatically unified.
           </p>
         </div>
-        {selectedSubjectIds.length > 0 && (
+        {(normalizedSelectedSubjectIds.length > 0 || pendingClassSubjects.length > 0 || selectedClassIds.length > 0) && (
           <button
             type="button"
             disabled={disabled}
             onClick={() => {
               onChangeSubjectIds([]);
               onChangeClassIds([]);
+              onChangePendingClassSubjects?.([]);
             }}
             className="text-[11px] font-medium text-slate-500 hover:text-red-600 cursor-pointer"
           >
@@ -883,6 +1117,12 @@ export function TeacherSubjectClassPicker({
           </button>
         )}
       </div>
+
+      {mergedDuplicateCount > 0 && (
+        <p className="text-[11px] text-teal-800 bg-teal-50 border border-teal-200 rounded-lg px-2.5 py-1.5">
+          Detected {mergedDuplicateCount} duplicate subject alias{mergedDuplicateCount === 1 ? '' : 'es'} (such as Maths / Mathematics in the same class) and unified them automatically. Saving this teacher will clean up the duplicate record{mergedDuplicateCount === 1 ? '' : 's'}.
+        </p>
+      )}
 
       <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
         <div className="grid sm:grid-cols-2 gap-2.5">
@@ -893,12 +1133,12 @@ export function TeacherSubjectClassPicker({
               disabled={disabled}
               onChange={(e) => {
                 setActiveGrade(e.target.value);
-                setSubjectFilter('all');
+                setSubjectFilterKey('all');
               }}
               className="w-full px-3 py-2 text-xs font-medium text-slate-900 bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-teal-600"
             >
               {gradeGroups.map((grp) => {
-                const subCount = subjects.filter((s) => grp.sections.some((c) => c.id === s.classId)).length;
+                const subCount = canonicalSubjects.filter((s) => grp.sections.some((c) => c.id === s.classId)).length;
                 return (
                   <option key={grp.gradeLevel} value={grp.gradeLevel}>
                     {grp.gradeLevel} ({subCount} subject slot{subCount === 1 ? '' : 's'})
@@ -912,15 +1152,15 @@ export function TeacherSubjectClassPicker({
             <label className="block text-[11px] font-medium text-slate-600 mb-1">2. Filter Subject</label>
             <div className="flex gap-2">
               <select
-                value={subjectFilter}
-                disabled={disabled || uniqueSubjectNamesInGrade.length === 0}
-                onChange={(e) => setSubjectFilter(e.target.value)}
+                value={subjectFilterKey}
+                disabled={disabled || uniqueSubjectsInGrade.length === 0}
+                onChange={(e) => setSubjectFilterKey(e.target.value)}
                 className="flex-1 px-3 py-2 text-xs font-medium text-slate-900 bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-teal-600"
               >
                 <option value="all">All Subjects in {resolvedGrade}</option>
-                {uniqueSubjectNamesInGrade.map((name) => (
-                  <option key={name} value={name}>
-                    {name}
+                {uniqueSubjectsInGrade.map((item) => (
+                  <option key={item.key} value={item.key}>
+                    {item.label}
                   </option>
                 ))}
               </select>
@@ -940,13 +1180,12 @@ export function TeacherSubjectClassPicker({
 
         {visibleGradeSubjects.length === 0 ? (
           <p className="text-xs text-slate-500 py-2">
-            No subjects have been added to {resolvedGrade} yet. Add subjects to {resolvedGrade} under{' '}
-            <strong>Classes &amp; Subjects</strong> to assign teachers by subject.
+            No subjects have been added to {resolvedGrade} yet. Pick sections below and add subjects directly per class.
           </p>
         ) : (
           <AnimatePresence mode="wait">
             <motion.div
-              key={`${resolvedGrade}-${subjectFilter}`}
+              key={`${resolvedGrade}-${subjectFilterKey}`}
               initial={prefersReducedMotion ? false : { opacity: 0, y: 4 }}
               animate={{ opacity: 1, y: 0 }}
               exit={prefersReducedMotion ? undefined : { opacity: 0, y: -4 }}
@@ -958,6 +1197,7 @@ export function TeacherSubjectClassPicker({
                 const isSel = selectedSubSet.has(sub.id);
                 const otherTeacher =
                   sub.teacherId && sub.teacherId !== editingTeacherId ? sub.teacherName : '';
+                const displayName = getCanonicalSubjectDisplayName(sub.name);
                 return (
                   <button
                     key={sub.id}
@@ -972,7 +1212,7 @@ export function TeacherSubjectClassPicker({
                   >
                     <div className="min-w-0">
                       <p className="text-xs font-bold truncate">
-                        {cls ? `Section ${cls.section}` : sub.className || 'Class'} · {sub.name}
+                        {cls ? `Section ${cls.section}` : sub.className || 'Class'} · {displayName}
                       </p>
                       <p className={`text-[10px] truncate mt-0.5 ${isSel ? 'text-blue-200' : 'text-slate-500'}`}>
                         {cls?.code || sub.code}
@@ -992,37 +1232,175 @@ export function TeacherSubjectClassPicker({
         )}
       </div>
 
-      {/* Selected Subject-Class Assignments Summary */}
-      <div className="space-y-1.5">
+      {/* Grouped Per-Class Subject Assignments (supports multiple subjects per single class cleanly) */}
+      <div className="space-y-2">
         <p className="text-[11px] font-medium text-slate-500 tabular-nums">
-          Selected Teaching Assignments ({selectedSubjectsList.length} subject slot
-          {selectedSubjectsList.length === 1 ? '' : 's'})
+          Selected Teaching Assignments ({groupedAssignedClasses.length} class
+          {groupedAssignedClasses.length === 1 ? '' : 'es'} · {totalAssignedSubjectSlots} subject slot
+          {totalAssignedSubjectSlots === 1 ? '' : 's'})
         </p>
-        {selectedSubjectsList.length === 0 ? (
-          <p className="text-xs text-slate-400 italic">No subject slots assigned yet.</p>
+        {groupedAssignedClasses.length === 0 ? (
+          <p className="text-xs text-slate-400 italic">No classes or subjects assigned yet.</p>
         ) : (
-          <div className="flex flex-wrap gap-1.5">
-            {selectedSubjectsList.map((sub) => {
-              const cls = classById.get(sub.classId);
+          <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
+            {groupedAssignedClasses.map(({ cls, existingSelected, pendingForClass, existingInClass, extraSchoolSubjects }) => {
+              const customDraft = customSubjectDraftByClass[cls.id] || '';
               return (
-                <span
-                  key={sub.id}
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-xs text-slate-800"
+                <div
+                  key={cls.id}
+                  className="p-2.5 rounded-xl bg-white border border-slate-200 space-y-2"
                 >
-                  <span className="font-semibold text-[#0B1128]">{cls?.name || sub.className}</span>
-                  <span className="text-slate-300">·</span>
-                  <span className="text-teal-800 font-medium">{sub.name}</span>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="text-xs font-bold text-[#0B1128] truncate">{cls.name}</span>
+                      <span className="text-[10px] font-mono text-slate-400">{cls.code}</span>
+                    </div>
+                    {!disabled && (
+                      <button
+                        type="button"
+                        onClick={() => removeClassEntirely(cls.id)}
+                        className="text-[11px] text-slate-400 hover:text-red-600 cursor-pointer"
+                      >
+                        Remove class
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {existingSelected.map((sub) => {
+                      const label = getCanonicalSubjectDisplayName(sub.name);
+                      return (
+                        <span
+                          key={sub.id}
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-teal-50 border border-teal-200 text-xs text-teal-900 font-medium"
+                        >
+                          <span>{label}</span>
+                          {!disabled && (
+                            <button
+                              type="button"
+                              onClick={() => toggleSubject(sub)}
+                              aria-label={`Remove ${label} from ${cls.name}`}
+                              className="text-teal-500 hover:text-red-600 cursor-pointer"
+                            >
+                              <X className="w-3 h-3" />
+                            </button>
+                          )}
+                        </span>
+                      );
+                    })}
+
+                    {pendingForClass.map((p) => {
+                      const label = getCanonicalSubjectDisplayName(p.subjectName);
+                      return (
+                        <span
+                          key={`${cls.id}::pending::${getStrictSubjectKey(p.subjectName)}`}
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-blue-50 border border-blue-200 text-xs text-blue-900 font-medium"
+                          title="Will be created & linked for this class when you save"
+                        >
+                          <span>{label}</span>
+                          <span className="text-[10px] text-blue-500">(new)</span>
+                          {!disabled && (
+                            <button
+                              type="button"
+                              onClick={() => removePendingSubject(cls.id, p.subjectName)}
+                              aria-label={`Remove ${label} from ${cls.name}`}
+                              className="text-blue-400 hover:text-red-600 cursor-pointer"
+                            >
+                              <X className="w-3 h-3" />
+                            </button>
+                          )}
+                        </span>
+                      );
+                    })}
+
+                    {existingSelected.length === 0 && pendingForClass.length === 0 && (
+                      <span className="text-[11px] text-amber-700">
+                        No subject picked for {cls.name} yet — add one or more subjects below.
+                      </span>
+                    )}
+                  </div>
+
                   {!disabled && (
-                    <button
-                      type="button"
-                      onClick={() => toggleSubject(sub)}
-                      aria-label={`Remove ${sub.name} from ${cls?.name || sub.className}`}
-                      className="text-slate-400 hover:text-red-600 cursor-pointer"
-                    >
-                      <X className="w-3 h-3" />
-                    </button>
+                    <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-slate-100">
+                      {(existingInClass.length > 0 || extraSchoolSubjects.length > 0) && (
+                        <select
+                          value=""
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            if (!val) return;
+                            addSubjectToClass(cls.id, val);
+                          }}
+                          aria-label={`Add subject to ${cls.name}`}
+                          className="px-2.5 py-1 text-[11px] font-medium text-slate-700 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-teal-600"
+                        >
+                          <option value="">+ Add subject to {cls.name}…</option>
+                          {existingInClass.length > 0 && (
+                            <optgroup label={`Existing in ${cls.name}`}>
+                              {existingInClass.map((s) => {
+                                const label = getCanonicalSubjectDisplayName(s.name);
+                                return (
+                                  <option key={s.id} value={label}>
+                                    {label}
+                                    {s.teacherId && s.teacherId !== editingTeacherId
+                                      ? ` (${s.teacherName || 'Assigned'})`
+                                      : ''}
+                                  </option>
+                                );
+                              })}
+                            </optgroup>
+                          )}
+                          {extraSchoolSubjects.length > 0 && (
+                            <optgroup label="Other Subjects (auto-create for class)">
+                              {extraSchoolSubjects.map((name) => (
+                                <option key={name} value={name}>
+                                  {name}
+                                </option>
+                              ))}
+                            </optgroup>
+                          )}
+                        </select>
+                      )}
+
+                      {onChangePendingClassSubjects && (
+                        <div className="inline-flex items-center gap-1">
+                          <input
+                            type="text"
+                            value={customDraft}
+                            onChange={(e) =>
+                              setCustomSubjectDraftByClass((prev) => ({
+                                ...prev,
+                                [cls.id]: e.target.value,
+                              }))
+                            }
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') {
+                                e.preventDefault();
+                                if (customDraft.trim().length >= 2) {
+                                  addSubjectToClass(cls.id, customDraft);
+                                  setCustomSubjectDraftByClass((prev) => ({ ...prev, [cls.id]: '' }));
+                                }
+                              }
+                            }}
+                            placeholder="Type subject (e.g. English)"
+                            className="w-40 px-2 py-1 text-[11px] bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-teal-600"
+                          />
+                          <button
+                            type="button"
+                            disabled={customDraft.trim().length < 2}
+                            onClick={() => {
+                              if (customDraft.trim().length < 2) return;
+                              addSubjectToClass(cls.id, customDraft);
+                              setCustomSubjectDraftByClass((prev) => ({ ...prev, [cls.id]: '' }));
+                            }}
+                            className="inline-flex items-center gap-0.5 px-2 py-1 text-[11px] font-semibold rounded-lg bg-slate-100 text-slate-700 hover:bg-teal-600 hover:text-white disabled:opacity-40 transition-colors cursor-pointer"
+                          >
+                            <Plus className="w-3 h-3" /> Add
+                          </button>
+                        </div>
+                      )}
+                    </div>
                   )}
-                </span>
+                </div>
               );
             })}
           </div>
@@ -1036,12 +1414,13 @@ export function TeacherSubjectClassPicker({
           selectedClassIds={selectedClassIds}
           onChange={handleDirectClassIdsChange}
           label="Assigned Teaching Classes (Add / Remove Any Class & Section)"
-          helperText="Pick any sections (e.g., Class 9: A, B, C, D, F, G) directly for this teacher. The AI timetable schedules this teacher for their subjects strictly in their assigned classes."
+          helperText="Pick any sections (e.g., Class 9: A, B, C) directly for this teacher, then add or remove multiple subjects per class above."
           disabled={disabled}
         />
-        {pendingAutoCreateCount > 0 && (
+        {pendingClassSubjects.length > 0 && (
           <p className="text-[11px] text-teal-700 bg-teal-50 border border-teal-200 rounded-lg px-2.5 py-1.5">
-            {pendingAutoCreateCount} selected {pendingAutoCreateCount === 1 ? 'class does' : 'classes do'} not yet have a matching subject slot under Classes &amp; Subjects — saving will automatically add and link {teacherSubjectNames.join(', ')} for those {pendingAutoCreateCount === 1 ? 'class' : 'classes'}.
+            Saving will automatically create and link {pendingClassSubjects.length} new class-subject assignment
+            {pendingClassSubjects.length === 1 ? '' : 's'} under Classes &amp; Subjects.
           </p>
         )}
       </div>

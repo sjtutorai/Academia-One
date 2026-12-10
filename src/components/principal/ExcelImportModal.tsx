@@ -9,7 +9,12 @@ import {
 } from 'lucide-react';
 import { db, generateId } from '../../lib/firebase';
 import { emailToKey } from '../../lib/schoolProvisioning';
-import { doesTeacherMatchSubject } from '../../lib/subjectMatching';
+import {
+  deduplicateSubjectNames,
+  doesTeacherMatchSubject,
+  getCanonicalSubjectDisplayName,
+  getStrictSubjectKey,
+} from '../../lib/subjectMatching';
 import {
   computeNextTeacherAccessCode,
   deriveClassSectionCode,
@@ -427,41 +432,47 @@ export function ExcelImportModal({
         const existingOrCreatedSubjectKeys = new Set<string>(
           subjects
             .filter((s) => s.status !== 'archived')
-            .map((s) => `${s.classId}::${s.name.trim().toLowerCase()}`),
+            .map((s) => `${s.classId}::${getStrictSubjectKey(s.name)}`),
         );
 
         // Pass 1: Link (or create when missing) matching subjects inside each teacher's explicitly provided Class & Section(s)
         for (const pt of preparedTeachers) {
-          if (pt.explicitClassIds.length === 0 || pt.row.subjects.length === 0) continue;
+          const canonicalRowSubjects = deduplicateSubjectNames(pt.row.subjects);
+          if (pt.explicitClassIds.length === 0 || canonicalRowSubjects.length === 0) continue;
 
           for (const cid of pt.explicitClassIds) {
             const clsObj = mergedClasses.find((c) => c.id === cid);
             if (!clsObj) continue;
 
+            const linkedKeysInClass = new Set<string>();
             for (const sub of unassignedSubjects) {
               if (claimedSubjectIds.has(sub.id)) continue;
               if (sub.classId !== cid) continue;
-              if (doesTeacherMatchSubject(pt.row.subjects, sub.name, sub.code)) {
+              const subKey = getStrictSubjectKey(sub.name);
+              if (linkedKeysInClass.has(subKey)) continue;
+              if (doesTeacherMatchSubject(canonicalRowSubjects, sub.name, sub.code)) {
                 claimedSubjectIds.add(sub.id);
+                linkedKeysInClass.add(subKey);
                 pt.assignedSubjects.push(sub);
               }
             }
 
             // If this explicit class doesn't yet have a subject matching row.subjects, create it cleanly in Classes & Subjects
-            for (const rawSubName of pt.row.subjects) {
-              const cleanSubName = rawSubName.trim().slice(0, 100);
-              if (cleanSubName.length < 2) continue;
+            for (const rawSubName of canonicalRowSubjects) {
+              const cleanSubName = getCanonicalSubjectDisplayName(rawSubName).slice(0, 100);
+              const subKey = getStrictSubjectKey(cleanSubName);
+              if (cleanSubName.length < 2 || !subKey) continue;
               const alreadyInClass =
                 subjects.some(
                   (s) =>
                     s.status !== 'archived' &&
                     s.classId === cid &&
-                    doesTeacherMatchSubject([cleanSubName], s.name, s.code),
+                    getStrictSubjectKey(s.name) === subKey,
                 ) ||
-                existingOrCreatedSubjectKeys.has(`${cid}::${cleanSubName.toLowerCase()}`);
+                existingOrCreatedSubjectKeys.has(`${cid}::${subKey}`);
 
               if (!alreadyInClass) {
-                existingOrCreatedSubjectKeys.add(`${cid}::${cleanSubName.toLowerCase()}`);
+                existingOrCreatedSubjectKeys.add(`${cid}::${subKey}`);
                 const subCode = `${cleanSubName.replace(/[^A-Za-z]/g, '').slice(0, 4).toUpperCase() || 'SUB'}-${clsObj.code}`.slice(0, 24);
                 pt.subjectsToCreate.push({
                   id: generateId('sub'),
@@ -521,7 +532,7 @@ export function ExcelImportModal({
               name: row.name,
               email: row.email,
               phone: row.phone,
-              subjects: row.subjects,
+              subjects: deduplicateSubjectNames(row.subjects),
               qualifications: row.qualifications,
               joiningDate: row.joiningDate,
               assignedClassIds,

@@ -28,7 +28,7 @@ import {
   ClipboardCheck,
   Trash2,
 } from 'lucide-react';
-import { doc, setDoc, updateDoc, serverTimestamp } from 'firebase/firestore';
+import { deleteDoc, doc, setDoc, updateDoc, serverTimestamp } from 'firebase/firestore';
 import { sendPasswordResetEmail } from 'firebase/auth';
 import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip } from 'recharts';
 import {
@@ -75,10 +75,17 @@ import {
   groupClassesByGrade,
   sanitizePhoneDigits,
 } from '../../lib/schoolCodes';
-import { doesTeacherMatchSubject } from '../../lib/subjectMatching';
+import {
+  deduplicateClassSubjects,
+  deduplicateSubjectNames,
+  doesTeacherMatchSubject,
+  getCanonicalSubjectDisplayName,
+  getStrictSubjectKey,
+} from '../../lib/subjectMatching';
 import {
   CoordinatorGradeOnlyPicker,
   TeacherSubjectClassPicker,
+  type PendingClassSubject,
 } from '../../components/shared/GradeClassControls';
 import { PrincipalActivationGate } from './PrincipalActivationGate';
 import {
@@ -1130,6 +1137,7 @@ function PrincipalTeachersView({
   const [deleteTarget, setDeleteTarget] = useState<TeacherProfile | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [selectedSubjectIds, setSelectedSubjectIds] = useState<string[]>([]);
+  const [pendingClassSubjects, setPendingClassSubjects] = useState<PendingClassSubject[]>([]);
   const [form, setForm] = useState({
     staffId: '',
     name: '',
@@ -1159,6 +1167,7 @@ function PrincipalTeachersView({
   const openNew = () => {
     setEditing(null);
     setSelectedSubjectIds([]);
+    setPendingClassSubjects([]);
     setForm({
       staffId: computeNextTeacherCode(),
       name: '',
@@ -1177,14 +1186,22 @@ function PrincipalTeachersView({
 
   const openEdit = (t: TeacherProfile) => {
     setEditing(t);
-    const mappedSubjectIds = subjects.filter((s) => s.teacherId === t.id).map((s) => s.id);
+    const { canonical, duplicatesByPrimaryId } = deduplicateClassSubjects(subjects, t.id);
+    const mappedSubjectIds = canonical
+      .filter(
+        (sub) =>
+          sub.teacherId === t.id ||
+          (duplicatesByPrimaryId.get(sub.id) || []).some((dup) => dup.teacherId === t.id),
+      )
+      .map((s) => s.id);
     setSelectedSubjectIds(mappedSubjectIds);
+    setPendingClassSubjects([]);
     setForm({
       staffId: t.staffId,
       name: t.name,
       email: t.email,
       phone: t.phone || '',
-      subjectsCsv: (t.subjects || []).join(', '),
+      subjectsCsv: deduplicateSubjectNames(t.subjects || []).join(', '),
       qualifications: t.qualifications || '',
       joiningDate: t.joiningDate || '',
       assignedClassIds: t.assignedClassIds || [],
@@ -1201,18 +1218,37 @@ function PrincipalTeachersView({
     setSaving(true);
     try {
       const cleanName = form.name.trim().slice(0, 120);
-      const selectedSubjectsObjs = subjects.filter((s) => selectedSubjectIds.includes(s.id));
+      const {
+        canonical: canonicalSubjects,
+        duplicatesByPrimaryId,
+        primaryIdByAnyId,
+      } = deduplicateClassSubjects(subjects, editing?.id);
+
+      const normalizedSelectedIds = Array.from(
+        new Set(
+          selectedSubjectIds
+            .map((id) => primaryIdByAnyId.get(id) || id)
+            .filter((id) => canonicalSubjects.some((s) => s.id === id)),
+        ),
+      );
+
+      const selectedSubjectsObjs = canonicalSubjects.filter((s) =>
+        normalizedSelectedIds.includes(s.id),
+      );
       const manualSubjects = form.subjectsCsv
         .split(',')
         .map((s) => s.trim())
         .filter(Boolean);
-      const subjectsList = Array.from(
-        new Set([...selectedSubjectsObjs.map((s) => s.name), ...manualSubjects]),
-      ).slice(0, 20);
+      const subjectsList = deduplicateSubjectNames([
+        ...selectedSubjectsObjs.map((s) => s.name),
+        ...pendingClassSubjects.map((p) => p.subjectName),
+        ...manualSubjects,
+      ]).slice(0, 20);
       const finalAssignedClassIds = Array.from(
         new Set([
           ...form.assignedClassIds,
           ...selectedSubjectsObjs.map((s) => s.classId),
+          ...pendingClassSubjects.map((p) => p.classId),
           ...(form.classTeacherOfClassId ? [form.classTeacherOfClassId] : []),
         ]),
       ).filter(Boolean);
@@ -1223,71 +1259,114 @@ function PrincipalTeachersView({
         baseSelectedIds: string[],
       ): Promise<string[]> => {
         const resultIds = new Set<string>(baseSelectedIds);
-        if (subjectsList.length === 0 || finalAssignedClassIds.length === 0) {
-          return Array.from(resultIds);
+        const claimedKeysByClass = new Map<string, Set<string>>();
+
+        const markKeyClaimed = (cid: string, subName: string) => {
+          const key = getStrictSubjectKey(subName);
+          if (!key) return;
+          const set = claimedKeysByClass.get(cid) || new Set<string>();
+          set.add(key);
+          claimedKeysByClass.set(cid, set);
+        };
+
+        canonicalSubjects
+          .filter((s) => resultIds.has(s.id))
+          .forEach((s) => markKeyClaimed(s.classId, s.name));
+
+        const createOrLinkClassSubject = async (classId: string, rawSubName: string) => {
+          const cls = classes.find((c) => c.id === classId);
+          if (!cls) return;
+          const canonicalName = getCanonicalSubjectDisplayName(rawSubName).slice(0, 100);
+          const subKey = getStrictSubjectKey(canonicalName);
+          if (!subKey) return;
+          if (claimedKeysByClass.get(classId)?.has(subKey)) return;
+
+          const existingMatch = canonicalSubjects.find(
+            (s) => s.classId === classId && getStrictSubjectKey(s.name) === subKey,
+          );
+          if (existingMatch) {
+            resultIds.add(existingMatch.id);
+            markKeyClaimed(classId, existingMatch.name);
+            return;
+          }
+
+          const newSubId = generateId('sub');
+          const subCode = `${
+            canonicalName
+              .replace(/[^A-Za-z]/g, '')
+              .slice(0, 4)
+              .toUpperCase() || 'SUB'
+          }-${cls.code}`.slice(0, 24);
+          await setDoc(doc(db, 'subjects', newSubId), {
+            id: newSubId,
+            schoolId,
+            name: canonicalName,
+            code: subCode,
+            classId: cls.id,
+            className: cls.name.slice(0, 80),
+            teacherId,
+            teacherName: teacherDisplayName,
+            status: 'active',
+            createdBy: actor.uid,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          }).catch(() => undefined);
+          resultIds.add(newSubId);
+          markKeyClaimed(classId, canonicalName);
+        };
+
+        // 1. Honor every explicit per-class subject queued by the Principal (supports multiple subjects per class)
+        for (const pending of pendingClassSubjects) {
+          if (!finalAssignedClassIds.includes(pending.classId)) continue;
+          await createOrLinkClassSubject(pending.classId, pending.subjectName);
         }
 
-        const explicitClassIds = new Set(
-          subjects
-            .filter((s) => resultIds.has(s.id))
-            .map((s) => s.classId),
-        );
+        // 2. For any assigned class that still has zero subjects selected, link/create matching canonical specialties
+        if (subjectsList.length > 0 && finalAssignedClassIds.length > 0) {
+          for (const classId of finalAssignedClassIds) {
+            const hasAnyInClass = (claimedKeysByClass.get(classId)?.size || 0) > 0;
+            if (hasAnyInClass) continue;
 
-        for (const classId of finalAssignedClassIds) {
-          const cls = classes.find((c) => c.id === classId);
-          if (!cls) continue;
+            const unassignedMatches = canonicalSubjects.filter(
+              (s) =>
+                s.classId === classId &&
+                !s.teacherId &&
+                doesTeacherMatchSubject(subjectsList, s.name, s.code),
+            );
+            for (const match of unassignedMatches) {
+              const key = getStrictSubjectKey(match.name);
+              if (claimedKeysByClass.get(classId)?.has(key)) continue;
+              resultIds.add(match.id);
+              markKeyClaimed(classId, match.name);
+            }
 
-          // Link any unassigned matching subject in this assigned class
-          const unassignedMatches = subjects.filter(
-            (s) =>
-              s.status !== 'archived' &&
-              s.classId === classId &&
-              !s.teacherId &&
-              doesTeacherMatchSubject(subjectsList, s.name, s.code),
-          );
-          unassignedMatches.forEach((s) => resultIds.add(s.id));
-
-          // If this class has no explicitly checked subject slots for this teacher yet,
-          // auto-create missing subject records for the teacher's specialties (up to 5 specialties)
-          if (!explicitClassIds.has(classId) && subjectsList.length <= 5) {
-            for (const rawSubName of subjectsList) {
-              const subName = rawSubName.trim().slice(0, 100);
-              if (!subName) continue;
-              const alreadyExistsInClass = subjects.some(
-                (s) =>
-                  s.status !== 'archived' &&
-                  s.classId === classId &&
-                  doesTeacherMatchSubject([subName], s.name, s.code),
-              );
-              if (alreadyExistsInClass) continue;
-
-              const newSubId = generateId('sub');
-              const subCode = `${
-                subName
-                  .replace(/[^A-Za-z]/g, '')
-                  .slice(0, 4)
-                  .toUpperCase() || 'SUB'
-              }-${cls.code}`.slice(0, 24);
-              await setDoc(doc(db, 'subjects', newSubId), {
-                id: newSubId,
-                schoolId,
-                name: subName,
-                code: subCode,
-                classId: cls.id,
-                className: cls.name.slice(0, 80),
-                teacherId,
-                teacherName: teacherDisplayName,
-                status: 'active',
-                createdBy: actor.uid,
-                createdAt: serverTimestamp(),
-                updatedAt: serverTimestamp(),
-              }).catch(() => undefined);
-              resultIds.add(newSubId);
+            if (subjectsList.length <= 5) {
+              for (const rawSubName of subjectsList) {
+                const subKey = getStrictSubjectKey(rawSubName);
+                if (!subKey || claimedKeysByClass.get(classId)?.has(subKey)) continue;
+                const existsAnyInClass = canonicalSubjects.some(
+                  (s) => s.classId === classId && getStrictSubjectKey(s.name) === subKey,
+                );
+                if (existsAnyInClass) continue;
+                await createOrLinkClassSubject(classId, rawSubName);
+              }
             }
           }
         }
 
         return Array.from(resultIds);
+      };
+
+      const cleanupDuplicateAliasSubjects = async (activePrimaryIds: Set<string>, teacherId: string) => {
+        for (const [primaryId, dups] of duplicatesByPrimaryId.entries()) {
+          const involvesTeacher =
+            activePrimaryIds.has(primaryId) ||
+            dups.some((d) => d.teacherId === teacherId);
+          if (!involvesTeacher) continue;
+          for (const dup of dups) {
+            await deleteDoc(doc(db, 'subjects', dup.id)).catch(() => undefined);
+          }
+        }
       };
 
       if (editing) {
@@ -1302,7 +1381,7 @@ function PrincipalTeachersView({
         const combinedSelectedSubjectIds = await ensureSubjectsForAssignedClasses(
           editing.id,
           cleanName,
-          selectedSubjectIds,
+          normalizedSelectedIds,
         );
 
         await updateDoc(doc(db, 'teachers', editing.id), {
@@ -1320,15 +1399,29 @@ function PrincipalTeachersView({
           updatedAt: serverTimestamp(),
         });
 
-        // Sync subject-level assignments in Firestore
+        // Sync subject-level assignments in Firestore & clean up duplicate alias docs (e.g. Maths + Mathematics)
         const previouslyAssignedSubIds = new Set(
           subjects.filter((s) => s.teacherId === editing.id).map((s) => s.id),
         );
         const nextSubSet = new Set(combinedSelectedSubjectIds);
+        const duplicateIdsToDelete = new Set<string>();
+        for (const [primaryId, dups] of duplicatesByPrimaryId.entries()) {
+          if (nextSubSet.has(primaryId) || dups.some((d) => d.teacherId === editing.id)) {
+            dups.forEach((d) => duplicateIdsToDelete.add(d.id));
+          }
+        }
+
         for (const subId of combinedSelectedSubjectIds) {
-          const existingSub = subjects.find((s) => s.id === subId);
-          if (existingSub && (existingSub.teacherId !== editing.id || existingSub.teacherName !== cleanName)) {
+          const existingSub = canonicalSubjects.find((s) => s.id === subId);
+          if (!existingSub) continue;
+          const canonicalDisplay = getCanonicalSubjectDisplayName(existingSub.name).slice(0, 100);
+          if (
+            existingSub.teacherId !== editing.id ||
+            existingSub.teacherName !== cleanName ||
+            existingSub.name !== canonicalDisplay
+          ) {
             await updateDoc(doc(db, 'subjects', subId), {
+              name: canonicalDisplay,
               teacherId: editing.id,
               teacherName: cleanName,
               updatedAt: serverTimestamp(),
@@ -1336,7 +1429,7 @@ function PrincipalTeachersView({
           }
         }
         for (const prevSubId of previouslyAssignedSubIds) {
-          if (!nextSubSet.has(prevSubId)) {
+          if (!nextSubSet.has(prevSubId) && !duplicateIdsToDelete.has(prevSubId)) {
             await updateDoc(doc(db, 'subjects', prevSubId), {
               teacherId: '',
               teacherName: '',
@@ -1344,6 +1437,7 @@ function PrincipalTeachersView({
             }).catch(() => undefined);
           }
         }
+        await cleanupDuplicateAliasSubjects(nextSubSet, editing.id);
 
         if (editing.classTeacherOfClassId && editing.classTeacherOfClassId !== form.classTeacherOfClassId) {
           await updateDoc(doc(db, 'classes', editing.classTeacherOfClassId), {
@@ -1393,7 +1487,7 @@ function PrincipalTeachersView({
         const combinedNewSubjectIds = await ensureSubjectsForAssignedClasses(
           id,
           cleanName,
-          selectedSubjectIds,
+          normalizedSelectedIds,
         );
 
         await setDoc(doc(db, 'users', prov.uid), {
@@ -1437,15 +1531,23 @@ function PrincipalTeachersView({
           updatedAt: serverTimestamp(),
         });
         for (const subId of combinedNewSubjectIds) {
-          const existingSub = subjects.find((s) => s.id === subId);
-          if (existingSub && (existingSub.teacherId !== id || existingSub.teacherName !== cleanName)) {
+          const existingSub = canonicalSubjects.find((s) => s.id === subId);
+          if (!existingSub) continue;
+          const canonicalDisplay = getCanonicalSubjectDisplayName(existingSub.name).slice(0, 100);
+          if (
+            existingSub.teacherId !== id ||
+            existingSub.teacherName !== cleanName ||
+            existingSub.name !== canonicalDisplay
+          ) {
             await updateDoc(doc(db, 'subjects', subId), {
+              name: canonicalDisplay,
               teacherId: id,
               teacherName: cleanName,
               updatedAt: serverTimestamp(),
             }).catch(() => undefined);
           }
         }
+        await cleanupDuplicateAliasSubjects(new Set(combinedNewSubjectIds), id);
         await upsertEmailDirectoryEntry({
           email: cleanEmail,
           schoolId,
@@ -1544,15 +1646,28 @@ function PrincipalTeachersView({
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
               {filtered.map((t) => {
-                const teacherSubjects = subjects.filter((s) => s.teacherId === t.id);
-                const subjectSummary = Array.from(
-                  new Set([...teacherSubjects.map((s) => s.name), ...(t.subjects || [])]),
-                );
+                const teacherSubjects = deduplicateClassSubjects(
+                  subjects.filter((s) => s.teacherId === t.id),
+                  t.id,
+                ).canonical;
+                const subjectSummary = deduplicateSubjectNames([
+                  ...teacherSubjects.map((s) => s.name),
+                  ...(t.subjects || []),
+                ]);
                 const assignedIds = new Set([
                   ...(t.assignedClassIds || []),
                   ...teacherSubjects.map((s) => s.classId),
                   ...(t.classTeacherOfClassId ? [t.classTeacherOfClassId] : []),
                 ]);
+                const perClassSubSummary = classes
+                  .filter((c) => assignedIds.has(c.id))
+                  .map((c) => {
+                    const subsInCls = deduplicateSubjectNames(
+                      teacherSubjects.filter((s) => s.classId === c.id).map((s) => s.name),
+                    );
+                    return subsInCls.length > 0 ? `${c.name}: ${subsInCls.join(', ')}` : null;
+                  })
+                  .filter(Boolean) as string[];
                 return (
                   <tr key={t.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/50">
                     <td className="py-3 px-4">
@@ -1569,6 +1684,11 @@ function PrincipalTeachersView({
                           classes,
                         )}
                       </p>
+                      {perClassSubSummary.length > 0 && (
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 line-clamp-2">
+                          {perClassSubSummary.join(' · ')}
+                        </p>
+                      )}
                       {t.classTeacherOfClassId && (
                         <p className="text-[11px] text-teal-700 dark:text-teal-400 mt-0.5">
                           Class Teacher: {classes.find((c) => c.id === t.classTeacherOfClassId)?.name || t.classTeacherOfClassId}
@@ -1747,6 +1867,8 @@ function PrincipalTeachersView({
             onChangeSubjectIds={setSelectedSubjectIds}
             selectedClassIds={form.assignedClassIds}
             onChangeClassIds={(nextIds) => setForm({ ...form, assignedClassIds: nextIds })}
+            pendingClassSubjects={pendingClassSubjects}
+            onChangePendingClassSubjects={setPendingClassSubjects}
           />
           {!editing && (
             <div>
